@@ -83,7 +83,25 @@ public:
 	int _hudSpellSelected;
 	void drawItemBreakdown(const byte *pal, const Graphics::Font *font);
 	void drawItemCompare(const byte *pal, const Graphics::Font *font);
+	void drawBoostPreview(const byte *pal, const Graphics::Font *font);
 public:
+	/**
+	 * Returns a character's permanent value for a permanent boost give/take mode
+	 */
+	static int permanentValue(const Character &c, int mode);
+
+	/**
+	 * Begin showing a summary of a permanent boost for the whole party. While an event
+	 * script that grants a permanent boost runs, the party's values before the boost
+	 * are saved so the panels can summarize the change
+	 */
+	void startBoostPreview(int mode, int value);
+
+	bool _boostActive;
+	int _boostMode;
+	int _boostValue;
+	int _boostBefore[6];
+
 	/**
 	 * Character whose inventory is being shown in the items dialog, if any.
 	 * When set, the side panels show equipped weapon damage and equipment modifiers

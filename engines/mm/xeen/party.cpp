@@ -387,6 +387,68 @@ void Party::noteVisitedPlace() {
 	_visitedPlaces.push_back(place);
 }
 
+/**
+ * Removes display formatting codes from message text
+ */
+static Common::String stripFormatting(const Common::String &src) {
+	Common::String result;
+	for (uint i = 0; i < src.size(); ++i) {
+		unsigned char ch = src[i];
+		if (ch == 3) {
+			++i;
+		} else if (ch == '\t' || ch == '\v') {
+			i += 3;
+		} else if (ch == '\f') {
+			i += 2;
+		} else if (ch == '\n' || ch == '\r') {
+			if (!result.empty() && !result.hasSuffix(" "))
+				result += ' ';
+		} else if (ch >= 32) {
+			result += (char)ch;
+		}
+	}
+
+	result.trim();
+	return result;
+}
+
+void Party::addJournalEntry(const Common::String &title, const Common::String &text) {
+	Map &map = *_vm->_map;
+	Common::String t = stripFormatting(text);
+	if (t.size() < 4 || t.contains('%'))
+		return;
+
+	int ccNum = map._loadCcNum;
+	for (uint i = 0; i < _journal.size(); ++i)
+		if (_journal[i]._mazeId == _mazeId && _journal[i]._ccNum == ccNum && _journal[i]._text == t)
+			return;
+
+	JournalEntry e;
+	e._ccNum = ccNum;
+	e._mazeId = _mazeId;
+	e._place = Map::getMazeName(_mazeId, ccNum);
+	e._place.trim();
+	e._title = stripFormatting(title);
+	e._text = t;
+	_journal.push_back(e);
+}
+
+void Party::synchronizeJournal(Common::Serializer &s) {
+	uint32 count = _journal.size();
+	s.syncAsUint32LE(count);
+	if (s.isLoading())
+		_journal.resize(MIN<uint32>(count, 5000));
+
+	for (uint i = 0; i < _journal.size(); ++i) {
+		JournalEntry &e = _journal[i];
+		s.syncAsByte(e._ccNum);
+		s.syncAsUint16LE(e._mazeId);
+		s.syncString(e._place);
+		s.syncString(e._title);
+		s.syncString(e._text);
+	}
+}
+
 void Party::synchronizeVisitedPlaces(Common::Serializer &s) {
 	uint32 count = _visitedPlaces.size();
 	s.syncAsUint32LE(count);

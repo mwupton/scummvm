@@ -467,6 +467,7 @@ bool Scripts::cmdDoorTextSml(ParamsIterator &params) {
 	Interface &intf = *_vm->_interface;
 
 	Common::String paramText = _vm->_map->_events._text[params.readByte()];
+	_vm->_party->addJournalEntry("", paramText);
 	intf._screenText = Common::String::format("\x02\f""08\x03""c\t116\v025%s\x03""l\fd""\x01",
 		paramText.c_str());
 	intf._upDoorText = true;
@@ -479,6 +480,7 @@ bool Scripts::cmdDoorTextLrg(ParamsIterator &params) {
 	Interface &intf = *_vm->_interface;
 
 	Common::String paramText = _vm->_map->_events._text[params.readByte()];
+	_vm->_party->addJournalEntry("", paramText);
 	intf._screenText = Common::String::format("\f04\x03""c\t116\v030%s\x03""l\fd",
 		paramText.c_str());
 	intf._upDoorText = true;
@@ -491,6 +493,7 @@ bool Scripts::cmdSignText(ParamsIterator &params) {
 	Interface &intf = *_vm->_interface;
 
 	Common::String paramText = _vm->_map->_events._text[params.readByte()];
+	_vm->_party->addJournalEntry("", paramText);
 	intf._screenText = Common::String::format("\f08\x03""c\t120\v088%s\x03""l\fd",
 		paramText.c_str());
 	intf._upDoorText = true;
@@ -507,6 +510,8 @@ bool Scripts::cmdNPC(ParamsIterator &params) {
 	int portrait = params.readByte();
 	int confirm = params.readByte();
 	int lineNum = params.readByte();
+
+	_vm->_party->addJournalEntry(_message, map._events._text[textNum]);
 
 	if (LocationMessage::showMessage(portrait, _message, map._events._text[textNum],
 			confirm)) {
@@ -2107,6 +2112,8 @@ void Scripts::display(bool justifyFlag, int var46) {
 		_redrawDone = true;
 	}
 	windows[38].close();
+
+	_vm->_party->addJournalEntry("", _message);
 
 	if (!justifyFlag)
 		_displayMessage = Common::String::format("\r\x3""c%s", _message.c_str());

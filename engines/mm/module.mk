@@ -313,6 +313,7 @@ MODULE_OBJS += \
 	xeen/dialogs/dialogs_dismiss.o \
 	xeen/dialogs/dialogs_exchange.o \
 	xeen/dialogs/dialogs_info.o \
+	xeen/dialogs/dialogs_journal.o \
 	xeen/dialogs/dialogs_teleport.o \
 	xeen/dialogs/dialogs_input.o \
 	xeen/dialogs/dialogs_items.o \

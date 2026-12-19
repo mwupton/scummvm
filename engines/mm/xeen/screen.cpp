@@ -43,6 +43,9 @@ Screen::Screen(XeenEngine *vm) : _vm(vm) {
 	_hudItemPage = 0;
 	_hudTeleportActive = false;
 	_hudTeleportSel = 0;
+	_hudJournalActive = false;
+	_hudJournalSel = 0;
+	_hudJournalTab = 0;
 	_hudItemCategory = 0;
 	_hudCharacter = nullptr;
 	_boostActive = false;
@@ -117,6 +120,11 @@ void Screen::drawHud() {
 	const byte dim = nearestColor(pal, 50, 50, 50);
 
 	Party &party = *_vm->_party;
+
+	if (_hudJournalActive) {
+		drawJournal(pal, font);
+		return;
+	}
 
 	if (_hudTeleportActive) {
 		drawTeleportList(pal, font);
@@ -319,6 +327,73 @@ void Screen::drawElementIcon(const byte *pal, int x, int y, int elem) {
 			if (ch != '.')
 				_hud.hLine(x + cx, y + row, x + cx, ch == 'o' ? accent : main);
 		}
+	}
+}
+
+void Screen::drawJournal(const byte *pal, const Graphics::Font *font) {
+	Party &party = *_vm->_party;
+	const byte white = nearestColor(pal, 255, 255, 255);
+	const byte grey = nearestColor(pal, 120, 120, 120);
+	const byte yellow = nearestColor(pal, 255, 220, 60);
+	const byte cyan = nearestColor(pal, 80, 220, 230);
+	const byte dim = nearestColor(pal, 60, 60, 90);
+
+	const int count = (int)party._journal.size();
+	const int sel = CLIP(_hudJournalSel, 0, MAX(count - 1, 0));
+	const int rx = GAME_X + SCREEN_WIDTH + 4;
+	int x = 4, y = 6;
+
+	font->drawString(&_hud, _hudJournalTab ? "Quest items" : "Clues and messages", x, y, GAME_X - 8, yellow);
+	y += 14;
+
+	if (_hudJournalTab == 0) {
+		const int rows = 26;
+		if (!count)
+			font->drawString(&_hud, "Nothing read yet", x, y, GAME_X - 8, grey);
+		int top = CLIP(sel - rows / 2, 0, MAX(count - rows, 0));
+		for (int i = top; i < count && i < top + rows; ++i) {
+			const JournalEntry &e = party._journal[i];
+			Common::String label = e._title.empty() ? e._text : e._title;
+			if (i == sel)
+				_hud.fillRect(Common::Rect(x - 2, y - 1, GAME_X - 2, y + 10), dim);
+			font->drawString(&_hud, label.substr(0, 25), x, y, GAME_X - 8, i == sel ? white : grey);
+			y += 12;
+		}
+
+		y = 6;
+		if (count) {
+			const JournalEntry &e = party._journal[sel];
+			font->drawString(&_hud, e._place.empty() ? Common::String::format("Map %d", e._mazeId).c_str() : e._place.substr(0, 24).c_str(),
+				rx, y, 150, cyan);
+			y += 12;
+			if (!e._title.empty()) {
+				font->drawString(&_hud, e._title.substr(0, 24), rx, y, 150, yellow);
+				y += 12;
+			}
+			y += 4;
+			Common::Array<Common::String> lines;
+			font->wordWrapText(e._text, 150, lines);
+			for (uint i = 0; i < lines.size() && y < BACKEND_HEIGHT - 30; ++i, y += 11)
+				font->drawString(&_hud, lines[i], rx, y, 156, white);
+		}
+		font->drawString(&_hud, "Up/Down: browse", rx, BACKEND_HEIGHT - 36, 150, grey);
+		font->drawString(&_hud, "Tab: quest items", rx, BACKEND_HEIGHT - 24, 150, grey);
+		font->drawString(&_hud, "Esc or J: close", rx, BACKEND_HEIGHT - 12, 150, grey);
+	} else {
+		const char **names = (_vm->getGameID() == GType_Swords) ? Res.QUEST_ITEM_NAMES_SWORDS : Res.QUEST_ITEM_NAMES;
+		const int total = (_vm->getGameID() == GType_Swords) ? TOTAL_QUEST_ITEMS_SWORDS : TOTAL_QUEST_ITEMS;
+		bool any = false;
+		for (int i = 0; i < total && y < BACKEND_HEIGHT - 12; ++i) {
+			if (party._questItems[i]) {
+				font->drawString(&_hud, Common::String::format("%s", names[i]).substr(0, 25), x, y, GAME_X - 8, white);
+				y += 12;
+				any = true;
+			}
+		}
+		if (!any)
+			font->drawString(&_hud, "None", x, y, GAME_X - 8, grey);
+		font->drawString(&_hud, "Tab: clues", rx, BACKEND_HEIGHT - 24, 150, grey);
+		font->drawString(&_hud, "Esc or J: close", rx, BACKEND_HEIGHT - 12, 150, grey);
 	}
 }
 

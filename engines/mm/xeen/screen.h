@@ -124,6 +124,10 @@ public:
 	int _hudItemPage;
 	bool _hudTeleportActive;
 	int _hudTeleportSel;
+	bool _hudJournalActive;
+	int _hudJournalSel;
+	int _hudJournalTab;
+	void drawJournal(const byte *pal, const Graphics::Font *font);
 	void drawTeleportList(const byte *pal, const Graphics::Font *font);
 	int _hudItemCategory;
 

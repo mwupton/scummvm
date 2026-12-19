@@ -29,9 +29,70 @@
 #include "graphics/fontman.h"
 #include "mm/xeen/xeen.h"
 #include "mm/xeen/spells.h"
+#include "mm/xeen/hud_art.h"
 
 namespace MM {
 namespace Xeen {
+
+namespace {
+
+// Portrait positions in the original interface
+const int FACE_X[6] = { 10, 45, 81, 117, 153, 189 };
+const int FACE_Y = 150;
+const int GEM_Y = 184;
+
+// Text styles: colour indexes 1-3 of a glyph (body, shadow, outline)
+enum TextStyle { TS_INK = 0, TS_HEAD, TS_OK, TS_BAD, TS_VALUE, TS_GOLD, TS_ENGRAVED, TS_DIM };
+
+const byte STYLE_RGB[8][3][3] = {
+	{ { 57, 60, 57 }, { 57, 60, 57 }, { 0, 0, 0 } },			// Ink
+	{ { 90, 40, 20 }, { 150, 30, 20 }, { 0, 0, 0 } },			// Heading
+	{ { 20, 100, 20 }, { 20, 100, 20 }, { 0, 0, 0 } },			// Good
+	{ { 160, 30, 20 }, { 160, 30, 20 }, { 0, 0, 0 } },			// Bad
+	{ { 30, 24, 20 }, { 106, 238, 82 }, { 30, 24, 20 } },		// Green value
+	{ { 30, 24, 20 }, { 238, 206, 82 }, { 30, 24, 20 } },		// Gold
+	{ { 28, 28, 28 }, { 28, 28, 28 }, { 215, 215, 215 } },		// Engraved
+	{ { 120, 90, 70 }, { 120, 90, 70 }, { 0, 0, 0 } }			// Faded
+};
+// Which glyph colour indexes are drawn for each style (bit 1-3)
+const byte STYLE_MASK[8] = { 0x6, 0x6, 0x6, 0x6, 0xE, 0xE, 0xE, 0x6 };
+
+// Extra action buttons, in the bottom bar
+struct HudButton {
+	const HudArt *_icon;
+	const char *_label;
+	Common::KeyCode _key;
+	uint16 _ascii;
+	byte _flags;
+};
+
+const HudButton HUD_BUTTON_DEFS[HUD_BUTTONS] = {
+	{ &ART_ICON_REC, "Record", Common::KEYCODE_z, 'Z', Common::KBD_SHIFT },
+	{ &ART_ICON_CAST, "Cast", Common::KEYCODE_z, 'z', 0 },
+	{ &ART_ICON_JOURNAL, "Journal", Common::KEYCODE_j, 'j', 0 },
+	{ &ART_ICON_SAVE, "Save F7", Common::KEYCODE_F7, 0, 0 },
+	{ &ART_ICON_LOAD, "Load F8", Common::KEYCODE_F8, 0, 0 },
+	{ &ART_ICON_TELEPORT, "Teleport", Common::KEYCODE_t, 't', 0 }
+};
+
+Common::Rect hudButtonRect(int idx) {
+	int bx = 342 + (idx % 3) * 98, by = HUD_BOTTOM_Y + 7 + (idx / 3) * 34;
+	return Common::Rect(bx, by, bx + 94, by + 24);
+}
+
+// Live regions of the original screen that are shown in the new layout
+const Common::Rect LOGO_SRC(233, 4, 315, 70);
+const Common::Point LOGO_DEST(HUD_RIGHT_X + 3, 4);
+const Common::Rect ICONS_SRC(233, 72, 315, 140);
+const Common::Point ICONS_DEST(160, HUD_BOTTOM_Y + 6);
+const Common::Rect ARROWS_SRC(233, 144, 315, 192);
+const Common::Point ARROWS_DEST(248, HUD_BOTTOM_Y + 16);
+
+Common::Rect partyRow(int i) {
+	return Common::Rect(0, 3 + i * 46, HUD_LEFT_W, 3 + i * 46 + 45);
+}
+
+} // End of anonymous namespace
 
 Screen::Screen(XeenEngine *vm) : _vm(vm) {
 	_fadeIn = false;
@@ -51,38 +112,167 @@ Screen::Screen(XeenEngine *vm) : _vm(vm) {
 	_boostActive = false;
 	_boostMode = 0;
 	_boostValue = 0;
+	_baseCacheValid = false;
+	_layoutActive = false;
 	Common::fill(&_boostBefore[0], &_boostBefore[6], 0);
+	Common::fill(&_artPal[0], &_artPal[PALETTE_SIZE], 0);
+	Common::fill(&_ts[0][0], &_ts[0][0] + sizeof(_ts), 0);
+	_barRed = _barBlue = _barBack = _dark = _gold = 0;
 	create(SCREEN_WIDTH, SCREEN_HEIGHT);
 	_hud.create(BACKEND_WIDTH, BACKEND_HEIGHT);
+	_hudMask.create(BACKEND_WIDTH, BACKEND_HEIGHT);
+	_frame.create(BACKEND_WIDTH, BACKEND_HEIGHT);
+	_comp.create(SCREEN_WIDTH, SCREEN_HEIGHT);
+	_baseCache.create(SCREEN_WIDTH, SCREEN_HEIGHT);
 	Common::fill(&_tempPalette[0], &_tempPalette[PALETTE_SIZE], 0);
 	Common::fill(&_mainPalette[0], &_mainPalette[PALETTE_SIZE], 0);
+	_artColors.clear();
+}
+
+bool Screen::layoutWanted(bool &fullScreen) {
+	fullScreen = false;
+	_overlays.clear();
+	if (_vm->_mode == MODE_STARTUP || _vm->_gameMode == GMODE_MENU || _vm->_gameMode == GMODE_STARTUP
+			|| !_vm->_party || _vm->_party->_activeParty.empty() || !_vm->_windows)
+		return false;
+
+	// Any open dialog window is shown at its original size over the view.
+	// A window covering the whole screen means a full-screen display
+	for (Window *win : _vm->_windows->getStack()) {
+		Common::Rect b = win->getBounds();
+		b.clip(Common::Rect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT));
+		if (b.isEmpty())
+			continue;
+		if (b.width() >= SCREEN_WIDTH && b.height() >= SCREEN_HEIGHT)
+			fullScreen = true;
+		_overlays.push_back(b);
+	}
+	return !fullScreen;
 }
 
 void Screen::update() {
 	_dirtyRects.merge();
+	bool fullScreen;
+	bool wanted = layoutWanted(fullScreen);
+
+	if (!wanted) {
+		// Original screen centered, as for the menus and full-screen displays
+		if (_layoutActive || !_frame.getPixels()) {
+			_frame.clear(0);
+			g_system->copyRectToScreen(_frame.getPixels(), _frame.pitch, 0, 0, BACKEND_WIDTH, BACKEND_HEIGHT);
+			_layoutActive = false;
+			_hudLastUpdate = 0;
+		}
+		_overlays.clear();
+		for (Graphics::DirtyRectList::const_iterator i = _dirtyRects.begin(); i != _dirtyRects.end(); ++i) {
+			const Common::Rect &r = *i;
+			g_system->copyRectToScreen(getBasePtr(r.left, r.top), pitch,
+				r.left + GAME_X, r.top + GAME_Y, r.width(), r.height());
+		}
+		updateScreen();
+		_dirtyRects.clear();
+		return;
+	}
 
 	uint32 now = g_system->getMillis();
-	if (now - _hudLastUpdate >= 100 || now < _hudLastUpdate) {
+	if (!_layoutActive || now - _hudLastUpdate >= 100 || now < _hudLastUpdate) {
 		_hudLastUpdate = now;
+		_layoutActive = true;
 		drawHud();
-		const Common::Rect leftR(0, 0, GAME_X, BACKEND_HEIGHT);
-		const Common::Rect rightR(GAME_X + SCREEN_WIDTH, 0, BACKEND_WIDTH, BACKEND_HEIGHT);
-		const Common::Rect topR(GAME_X, 0, GAME_X + SCREEN_WIDTH, GAME_Y);
-		const Common::Rect botR(GAME_X, GAME_Y + SCREEN_HEIGHT, GAME_X + SCREEN_WIDTH, BACKEND_HEIGHT);
-		const Common::Rect *rects[4] = { &leftR, &rightR, &topR, &botR };
-		for (int i = 0; i < 4; ++i)
-			g_system->copyRectToScreen(_hud.getBasePtr(rects[i]->left, rects[i]->top),
-				_hud.pitch, rects[i]->left, rects[i]->top, rects[i]->width(), rects[i]->height());
 	}
 
-	for (Graphics::DirtyRectList::const_iterator i = _dirtyRects.begin(); i != _dirtyRects.end(); ++i) {
-		const Common::Rect &r = *i;
-		g_system->copyRectToScreen(getBasePtr(r.left, r.top), pitch,
-			r.left + GAME_X, r.top + GAME_Y, r.width(), r.height());
-	}
-
+	composeFrame();
+	g_system->copyRectToScreen(_frame.getPixels(), _frame.pitch, 0, 0, BACKEND_WIDTH, BACKEND_HEIGHT);
 	updateScreen();
 	_dirtyRects.clear();
+}
+
+void Screen::composeFrame() {
+	// Keep a copy of the screen without dialogs, to fill in under them
+	if (_overlays.empty()) {
+		_baseCache.blitFrom(*this);
+		_baseCacheValid = true;
+	}
+	_comp.blitFrom(*this);
+	if (_baseCacheValid) {
+		for (const Common::Rect &r : _overlays)
+			_comp.blitFrom(_baseCache, r, Common::Point(r.left, r.top));
+	}
+
+	_frame.blitFrom(_hud);
+
+	// The 3D view at double size, except where panels cover it
+	const Common::Rect src = HUD_VIEW_SRC;
+	for (int y = 0; y < src.height() * 2; ++y) {
+		const byte *s = (const byte *)_comp.getBasePtr(src.left, src.top + y / 2);
+		byte *d = (byte *)_frame.getBasePtr(HUD_VIEW_IMG_X, HUD_VIEW_IMG_Y + y);
+		const byte *m = (const byte *)_hudMask.getBasePtr(HUD_VIEW_IMG_X, HUD_VIEW_IMG_Y + y);
+		for (int x = 0; x < src.width() * 2; ++x) {
+			if (!m[x])
+				d[x] = s[x / 2];
+		}
+	}
+
+	// Live pieces of the original interface
+	Party &party = *_vm->_party;
+	for (uint i = 0; i < party._activeParty.size() && i < 6; ++i) {
+		const Common::Rect row = partyRow(i);
+		_frame.blitFrom(_comp, Common::Rect(FACE_X[i], FACE_Y, FACE_X[i] + 32, FACE_Y + 32), Common::Point(3, row.top + 1));
+		_frame.blitFrom(_comp, Common::Rect(FACE_X[i], GEM_Y, FACE_X[i] + 32, GEM_Y + 8), Common::Point(3, row.top + 36));
+	}
+	_frame.blitFrom(_comp, LOGO_SRC, LOGO_DEST);
+	_frame.blitFrom(_comp, ICONS_SRC, ICONS_DEST);
+	_frame.blitFrom(_comp, ARROWS_SRC, ARROWS_DEST);
+
+	// Open dialogs at their original size over the view
+	for (const Common::Rect &r : _overlays)
+		_frame.blitFrom(*this, r, Common::Point(HUD_DIALOG_X + r.left, HUD_DIALOG_Y + r.top));
+}
+
+Common::Point Screen::mapMouse(const Common::Point &pt) const {
+	if (!_layoutActive)
+		return pt - Common::Point(GAME_X, GAME_Y);
+
+	for (int i = (int)_overlays.size() - 1; i >= 0; --i) {
+		Common::Rect r = _overlays[i];
+		r.translate(HUD_DIALOG_X, HUD_DIALOG_Y);
+		if (r.contains(pt))
+			return pt - Common::Point(HUD_DIALOG_X, HUD_DIALOG_Y);
+	}
+
+	const Common::Rect src = HUD_VIEW_SRC;
+	const Common::Rect view(HUD_VIEW_IMG_X, HUD_VIEW_IMG_Y, HUD_VIEW_IMG_X + src.width() * 2, HUD_VIEW_IMG_Y + src.height() * 2);
+	if (view.contains(pt))
+		return Common::Point(src.left + (pt.x - view.left) / 2, src.top + (pt.y - view.top) / 2);
+
+	for (int i = 0; i < 6; ++i) {
+		if (partyRow(i).contains(pt))
+			return Common::Point(FACE_X[i] + 16, FACE_Y + 16);
+	}
+
+	const Common::Rect *srcs[3] = { &LOGO_SRC, &ICONS_SRC, &ARROWS_SRC };
+	const Common::Point *dests[3] = { &LOGO_DEST, &ICONS_DEST, &ARROWS_DEST };
+	for (int i = 0; i < 3; ++i) {
+		Common::Rect r(dests[i]->x, dests[i]->y, dests[i]->x + srcs[i]->width(), dests[i]->y + srcs[i]->height());
+		if (r.contains(pt))
+			return Common::Point(srcs[i]->left + pt.x - r.left, srcs[i]->top + pt.y - r.top);
+	}
+
+	// Nothing of the original screen here
+	return Common::Point(-100, -100);
+}
+
+bool Screen::hudButtonAt(const Common::Point &pt, Common::KeyState &key) const {
+	if (!_layoutActive || !_overlays.empty())
+		return false;
+	for (int i = 0; i < HUD_BUTTONS; ++i) {
+		if (hudButtonRect(i).contains(pt)) {
+			const HudButton &b = HUD_BUTTON_DEFS[i];
+			key = Common::KeyState(b._key, b._ascii, b._flags);
+			return true;
+		}
+	}
+	return false;
 }
 
 byte Screen::nearestColor(const byte *pal, int r, int g, int b) const {
@@ -98,186 +288,426 @@ byte Screen::nearestColor(const byte *pal, int r, int g, int b) const {
 	return best;
 }
 
-void Screen::drawHud() {
+void Screen::refreshArtPalette() {
 	byte pal[PALETTE_SIZE];
 	g_system->getPaletteManager()->grabPalette(pal, 0, PALETTE_COUNT);
-	const byte black = nearestColor(pal, 0, 0, 0);
-	_hud.clear(black);
-
-	if (_vm->_mode == MODE_STARTUP || _vm->_gameMode == GMODE_MENU || _vm->_gameMode == GMODE_STARTUP || !_vm->_party || _vm->_party->_activeParty.empty())
+	if (!memcmp(pal, _artPal, PALETTE_SIZE) && !_artColors.empty())
 		return;
+	memcpy(_artPal, pal, PALETTE_SIZE);
+	_artColors.clear();
 
-	const Graphics::Font *font = FontMan.getFontByUsage(Graphics::FontManager::kConsoleFont);
-	if (!font)
-		return;
+	for (int s = 0; s < 8; ++s) {
+		_ts[s][0] = 0;
+		for (int c = 0; c < 3; ++c)
+			_ts[s][c + 1] = artColor(STYLE_RGB[s][c][0], STYLE_RGB[s][c][1], STYLE_RGB[s][c][2]);
+	}
+	_barRed = artColor(200, 40, 30);
+	_barBlue = artColor(40, 80, 200);
+	_barBack = artColor(120, 84, 60);
+	_dark = artColor(30, 24, 20);
+	_gold = artColor(238, 206, 82);
+}
 
-	const byte white = nearestColor(pal, 255, 255, 255);
-	const byte grey = nearestColor(pal, 120, 120, 120);
-	const byte red = nearestColor(pal, 220, 40, 40);
-	const byte blue = nearestColor(pal, 60, 100, 240);
-	const byte yellow = nearestColor(pal, 255, 220, 60);
-	const byte green = nearestColor(pal, 60, 220, 60);
-	const byte dim = nearestColor(pal, 50, 50, 50);
+byte Screen::artColor(byte r, byte g, byte b) {
+	uint32 key = (r << 16) | (g << 8) | b;
+	if (_artColors.contains(key))
+		return _artColors[key];
+	byte c = nearestColor(_artPal, r, g, b);
+	_artColors[key] = c;
+	return c;
+}
 
+void Screen::drawArt(const HudArt &art, int x, int y, int sx, int sy, int aw, int ah) {
+	if (aw < 0)
+		aw = art._w - sx;
+	if (ah < 0)
+		ah = art._h - sy;
+	for (int yp = 0; yp < ah; ++yp) {
+		int dy = y + yp;
+		if (dy < 0 || dy >= BACKEND_HEIGHT)
+			continue;
+		const byte *src = art._rgb + ((sy + yp) * art._w + sx) * 3;
+		byte *dest = (byte *)_hud.getBasePtr(0, dy);
+		for (int xp = 0; xp < aw; ++xp, src += 3) {
+			int dx = x + xp;
+			if (dx >= 0 && dx < BACKEND_WIDTH)
+				dest[dx] = artColor(src[0], src[1], src[2]);
+		}
+	}
+}
+
+void Screen::drawStone(const Common::Rect &r) {
+	for (int y = r.top; y < r.bottom; y += ART_BRICK._h) {
+		int hh = MIN(ART_BRICK._h, (int)r.bottom - y);
+		int off = ((y / ART_BRICK._h) % 2) * 37 + (r.left * 7) % 50;
+		for (int x = r.left - off; x < r.right; x += ART_BRICK._w) {
+			int sx = MAX(0, r.left - x);
+			int ww = MIN(ART_BRICK._w, (int)r.right - x) - sx;
+			if (ww > 0)
+				drawArt(ART_BRICK, x + sx, y, sx, 0, ww, hh);
+		}
+	}
+}
+
+void Screen::drawJewels(const Common::Rect &r) {
+	drawArt(ART_JEWEL, r.left, r.top);
+	drawArt(ART_JEWEL, r.right - 16, r.top);
+	drawArt(ART_JEWEL, r.left, r.bottom - 16);
+	drawArt(ART_JEWEL, r.right - 16, r.bottom - 16);
+}
+
+void Screen::drawScroll(const Common::Rect &r) {
+	const int B = 7;
+	_hud.fillRect(r, artColor(213, 153, 123));
+	for (int x = r.left + B; x < r.right - B; x += ART_SCR_T._w) {
+		int ww = MIN(ART_SCR_T._w, (int)r.right - B - x);
+		drawArt(ART_SCR_T, x, r.top, 0, 0, ww, B);
+		drawArt(ART_SCR_B, x, r.bottom - B, 0, 0, ww, B);
+	}
+	for (int y = r.top + B; y < r.bottom - B; y += ART_SCR_L._h) {
+		int hh = MIN(ART_SCR_L._h, (int)r.bottom - B - y);
+		drawArt(ART_SCR_L, r.left, y, 0, 0, B, hh);
+		drawArt(ART_SCR_R, r.right - B, y, 0, 0, B, hh);
+	}
+	drawArt(ART_SCR_TL, r.left, r.top);
+	drawArt(ART_SCR_TR, r.right - B, r.top);
+	drawArt(ART_SCR_BL, r.left, r.bottom - B);
+	drawArt(ART_SCR_BR, r.right - B, r.bottom - B);
+}
+
+void Screen::cover(const Common::Rect &r) {
+	_hudMask.fillRect(r, 1);
+}
+
+namespace {
+
+void fontOffsets(bool reduced, int &glyphs, int &widths) {
+	bool ru = g_vm->getLanguage() == Common::RU_RUS;
+	glyphs = reduced ? (ru ? 0x1000 : 0x800) : 0;
+	widths = reduced ? (ru ? 0x2100 : 0x1080) : (ru ? 0x2000 : 0x1000);
+}
+
+} // End of anonymous namespace
+
+int Screen::textWidth(const Common::String &s, bool reduced) const {
+	if (!FontData::_fontData)
+		return s.size() * 6;
+	int glyphs, widths;
+	fontOffsets(reduced, glyphs, widths);
+	int total = 0;
+	for (uint i = 0; i < s.size(); ++i)
+		total += FontData::_fontData[widths + ((byte)s[i] & 0x7f)];
+	return total;
+}
+
+int Screen::drawText(int x, int y, const Common::String &s, int style, bool reduced, int maxX) {
+	if (!FontData::_fontData)
+		return x;
+	int glyphs, widths;
+	fontOffsets(reduced, glyphs, widths);
+	const byte *cols = _ts[style];
+	const byte mask = STYLE_MASK[style];
+
+	for (uint i = 0; i < s.size(); ++i) {
+		byte c = (byte)s[i] & 0x7f;
+		int cw = FontData::_fontData[widths + c];
+		if (x + cw > maxX)
+			break;
+		if (c != ' ') {
+			const byte *src = &FontData::_fontData[glyphs + c * 16];
+			int yp0 = y + ((c == 'g' || c == 'p' || c == 'q' || c == 'y') ? 1 : 0);
+			for (int yp = 0; yp < FONT_HEIGHT; ++yp, src += 2) {
+				uint16 line = READ_LE_UINT16(src);
+				int dy = yp0 + yp;
+				if (dy < 0 || dy >= BACKEND_HEIGHT)
+					continue;
+				byte *dest = (byte *)_hud.getBasePtr(0, dy);
+				for (int xp = 0; xp < FONT_WIDTH; ++xp, line >>= 2) {
+					int ci = line & 3;
+					int dx = x + xp;
+					if (ci && (mask & (1 << ci)) && dx >= 0 && dx < BACKEND_WIDTH)
+						dest[dx] = cols[ci];
+				}
+			}
+		}
+		x += cw;
+	}
+	return x;
+}
+
+void Screen::drawTextRight(int right, int y, const Common::String &s, int style, bool reduced) {
+	drawText(right - textWidth(s, reduced), y, s, style, reduced);
+}
+
+Common::String Screen::fitText(const Common::String &s, int width, bool reduced) const {
+	Common::String r = s;
+	while (!r.empty() && textWidth(r, reduced) > width)
+		r.deleteLastChar();
+	return r;
+}
+
+void Screen::wrapText(const Common::String &s, int width, Common::Array<Common::String> &lines, bool reduced) const {
+	lines.clear();
+	Common::String line, word;
+	auto flushWord = [&]() {
+		if (word.empty())
+			return;
+		Common::String test = line.empty() ? word : line + " " + word;
+		if (textWidth(test, reduced) <= width || line.empty()) {
+			line = test;
+		} else {
+			lines.push_back(line);
+			line = word;
+		}
+		word.clear();
+	};
+	for (uint i = 0; i <= s.size(); ++i) {
+		char c = i < s.size() ? s[i] : '\0';
+		if (c == '\0' || c == ' ' || c == '\n' || c == '\r') {
+			flushWord();
+			if (c == '\n' && !line.empty()) {
+				lines.push_back(line);
+				line.clear();
+			}
+		} else {
+			word += c;
+		}
+	}
+	if (!line.empty())
+		lines.push_back(line);
+}
+
+void Screen::drawBar(const Common::Rect &r, int val, int maxVal, byte col) {
+	_hud.fillRect(r, _dark);
+	Common::Rect in(r.left + 1, r.top + 1, r.right - 1, r.bottom - 1);
+	_hud.fillRect(in, _barBack);
+	if (maxVal > 0 && val > 0) {
+		int ww = in.width() * MIN(val, maxVal) / maxVal;
+		if (ww > 0)
+			_hud.fillRect(Common::Rect(in.left, in.top, in.left + ww, in.bottom), col);
+	}
+}
+
+void Screen::drawViewFrame() {
+	const int x0 = HUD_VIEW_X, x1 = HUD_VIEW_X + HUD_VIEW_W;
+	drawStone(Common::Rect(x0, 0, x1, HUD_VIEW_H));
+
+	// Sword bar under the view, stretched from the original
+	const int by = 264, half = 208, left = x0 + 12, bh = ART_SWORD._h;
+	drawArt(ART_SWORD, left, by, 0, 0, 40, bh);
+	for (int x = 40; x < half - 60; ++x)
+		drawArt(ART_SWORD, left + x, by, 50, 0, 1, bh);
+	drawArt(ART_SWORD, left + half - 60, by, 40, 0, 60, bh);
+	drawArt(ART_SWORD, left + half, by, 100, 0, 60, bh);
+	for (int x = 60; x < half - 40; ++x)
+		drawArt(ART_SWORD, left + half + x, by, 170, 0, 1, bh);
+	drawArt(ART_SWORD, left + 2 * half - 40, by, 160, 0, 40, bh);
+	const Common::Rect gem(HUD_VIEW_IMG_X + 216 - 9, by + bh - ART_GEM._h, HUD_VIEW_IMG_X + 216 - 9 + ART_GEM._w, by + bh);
+	drawArt(ART_GEM, gem.left, gem.top);
+	cover(gem);
+	drawJewels(Common::Rect(x0, 0, x1, by + 14));
+}
+
+void Screen::drawHud() {
+	refreshArtPalette();
+	_hudMask.clear(0);
+
+	drawViewFrame();
+	drawPartyPanel();
+	drawInfoPanel();
+	drawBottomBar();
+
+	if (_hudJournalActive)
+		drawJournal();
+	else if (_hudTeleportActive)
+		drawTeleportList();
+	else if (_boostActive)
+		drawBoostPreview();
+	else if (_hudSpellCaster)
+		drawSpellInfo();
+	else if (_hudItemCharacter)
+		drawItemBreakdown();
+	else if (_hudCharacter && _vm->_mode == MODE_CHARACTER_INFO)
+		drawCharacterBreakdown();
+}
+
+void Screen::drawPartyPanel() {
 	Party &party = *_vm->_party;
+	drawStone(Common::Rect(0, 0, HUD_LEFT_W, HUD_VIEW_H));
 
-	if (_hudJournalActive) {
-		drawJournal(pal, font);
-		return;
-	}
-
-	if (_hudTeleportActive) {
-		drawTeleportList(pal, font);
-		return;
-	}
-
-	if (_boostActive) {
-		drawBoostPreview(pal, font);
-		return;
-	}
-
-	if (_hudSpellCaster) {
-		drawSpellInfo(pal, font);
-		return;
-	}
-
-	if (_hudItemCharacter) {
-		drawItemBreakdown(pal, font);
-		if (_hudItemSelected)
-			drawItemCompare(pal, font);
-		return;
-	}
-
-	if (_hudCharacter && _vm->_mode == MODE_CHARACTER_INFO) {
-		drawCharacterBreakdown(pal, font);
-		return;
-	}
-
-	// Left panel: party vitals, one block per party member
-	const int blockH = BACKEND_HEIGHT / 6;
+	const Character *sel = _hudCharacter ? _hudCharacter : (_hudItemCharacter ? _hudItemCharacter : _hudSpellCaster);
 	for (uint i = 0; i < party._activeParty.size() && i < 6; ++i) {
 		Character &c = party._activeParty[i];
-		int y = i * blockH + 4;
-		Common::String name = c._name.substr(0, 17);
-		font->drawString(&_hud, name, 6, y, GAME_X - 12, white);
+		const Common::Rect row = partyRow(i);
+		const int x0 = 37, x1 = HUD_LEFT_W - 2, y = row.top;
+		drawScroll(Common::Rect(x0, y, x1, y + 45));
+		if (&c == sel)
+			_hud.frameRect(Common::Rect(2, y, 36, y + 34), _gold);
 
-		int maxHp = MAX(c.getMaxHP(), 1), maxSp = MAX(c.getMaxSP(), 1);
-		int hp = CLIP(c._currentHp, 0, maxHp), sp = CLIP(c._currentSp, 0, maxSp);
+		drawText(x0 + 5, y + 4, fitText(c._name, x1 - x0 - 24), TS_HEAD);
+		drawTextRight(x1 - 5, y + 4, Common::String::format("F%d", i + 1), TS_INK);
 
-		Common::String s = Common::String::format("HP %d/%d", c._currentHp, c.getMaxHP());
-		font->drawString(&_hud, s, 6, y + 12, GAME_X - 12, yellow);
-		_hud.fillRect(Common::Rect(6, y + 24, GAME_X - 6, y + 31), dim);
-		_hud.fillRect(Common::Rect(6, y + 24, 6 + (GAME_X - 12) * hp / maxHp, y + 31),
-			hp * 4 < maxHp ? red : green);
+		Condition cond = c.worstCondition();
+		if (cond == NO_CONDITION) {
+			drawText(x0 + 5, y + 12, fitText(Res.CLASS_NAMES[c._class], x1 - x0 - 10), TS_INK);
+		} else {
+			const char *name = c._sex == FEMALE ? Res.CONDITION_NAMES_F[cond] : Res.CONDITION_NAMES_M[cond];
+			drawText(x0 + 5, y + 12, fitText(name, x1 - x0 - 10), TS_BAD);
+		}
 
-		s = Common::String::format("SP %d/%d", c._currentSp, c.getMaxSP());
-		font->drawString(&_hud, s, 6, y + 33, GAME_X - 12, blue);
-		_hud.fillRect(Common::Rect(6, y + 45, GAME_X - 6, y + 52), dim);
-		_hud.fillRect(Common::Rect(6, y + 45, 6 + (GAME_X - 12) * sp / maxSp, y + 52), blue);
-
-		_hud.hLine(0, (i + 1) * blockH - 1, GAME_X - 1, grey);
+		int maxHp = c.getMaxHP(), maxSp = c.getMaxSP();
+		drawBar(Common::Rect(x0 + 5, y + 23, x1 - 41, y + 27), c._currentHp, maxHp, _barRed);
+		drawTextRight(x1 - 5, y + 21, Common::String::format("%d/%d", c._currentHp, maxHp), TS_INK);
+		drawBar(Common::Rect(x0 + 5, y + 33, x1 - 41, y + 37), c._currentSp, maxSp, _barBlue);
+		drawTextRight(x1 - 5, y + 31, Common::String::format("%d/%d", c._currentSp, maxSp), TS_INK);
 	}
+}
 
-	// Right panel: party resources and active effects
-	const int rx = GAME_X + SCREEN_WIDTH + 8;
-	int y = 6;
-	Common::String s = Common::String::format("Gold  %u", party._gold);
-	font->drawString(&_hud, s, rx, y, 140, yellow); y += 12;
-	s = Common::String::format("Gems  %u", party._gems);
-	font->drawString(&_hud, s, rx, y, 140, white); y += 12;
-	s = Common::String::format("Food  %u", party._food);
-	font->drawString(&_hud, s, rx, y, 140, white); y += 12;
-	s = Common::String::format("Day   %d", party._day);
-	font->drawString(&_hud, s, rx, y, 140, white); y += 12;
+void Screen::drawInfoPanel() {
+	Party &party = *_vm->_party;
+	const int x0 = HUD_RIGHT_X, x1 = BACKEND_WIDTH;
+	drawStone(Common::Rect(x0, 0, x1, HUD_VIEW_H));
+	drawScroll(Common::Rect(x0 + 2, 74, x1 - 2, HUD_VIEW_H - 2));
+	const int x = x0 + 8, tw = x1 - x0 - 16;
+	int y = 80;
+
 	static const char *const DIRS[4] = { "North", "East", "South", "West" };
-	s = Common::String::format("Map %d  (%d,%d) %s", party._mazeId, party._mazePosition.x,
-		party._mazePosition.y, DIRS[(int)party._mazeDirection & 3]);
-	font->drawString(&_hud, s, rx, y, 150, grey); y += 20;
-
-	font->drawString(&_hud, "Active effects", rx, y, 140, white);
-	_hud.hLine(rx, y + 11, rx + 140, grey);
-	y += 16;
-	struct Effect { const char *name; int value; };
-	const Effect effects[] = {
-		{ "Bless", party._blessed }, { "Power Shield", party._powerShield },
-		{ "Holy Bonus", party._holyBonus }, { "Heroism", party._heroism },
-		{ "Levitate", party._levitateCount }, { "Light", party._lightCount },
-		{ "Wizard Eye", party._wizardEyeActive }, { "Clairvoyance", party._clairvoyanceActive },
-		{ "Walk on Water", party._walkOnWaterActive }
-	};
-	bool any = false;
-	for (const Effect &e : effects) {
-		if (!e.value)
-			continue;
-		any = true;
-		s = e.value > 1 ? Common::String::format("%s (%d)", e.name, e.value) : Common::String(e.name);
-		font->drawString(&_hud, s, rx, y, 150, green);
-		y += 12;
+	drawText(x, y, fitText(_vm->_map->_mazeName, tw), TS_HEAD); y += 10;
+	drawText(x, y, Common::String::format("%d, %d  %s", party._mazePosition.x, party._mazePosition.y,
+		DIRS[(int)party._mazeDirection & 3]), TS_INK); y += 9;
+	int mins = party._minutes, hour = (mins / 60) % 24;
+	drawText(x, y, Common::String::format("Day %d  %d:%02d%c", party._day, hour % 12 ? hour % 12 : 12,
+		mins % 60, hour < 12 ? 'a' : 'p'), TS_INK); y += 13;
+	const char *labels[3] = { "Gold", "Gems", "Food" };
+	const uint vals[3] = { party._gold, party._gems, party._food };
+	for (int i = 0; i < 3; ++i) {
+		drawText(x, y, labels[i], TS_INK);
+		drawText(x + 30, y, Common::String::format("%u", vals[i]), TS_OK);
+		y += 9;
 	}
-	if (!any)
-		font->drawString(&_hud, "None", rx, y, 140, grey);
-	y += 18;
 
-	// Monsters being fought: the targeted one is shown with full details
+	// The monster being fought, if any
 	Combat &combat = *_vm->_combat;
 	Map &map = *_vm->_map;
-	bool header = false;
-	for (int idx = 0; idx < 3; ++idx) {
+	const MazeMonster *target = nullptr;
+	for (int idx = 0; idx < 3 && !target; ++idx) {
 		int monsterIdx = combat._attackMonsters[idx];
 		if (monsterIdx < 0 || monsterIdx >= (int)map._mobData._monsters.size())
 			continue;
-		MazeMonster &monster = map._mobData._monsters[monsterIdx];
-		if (!monster._monsterData)
-			continue;
-		MonsterStruct &md = *monster._monsterData;
-		bool targeted = monsterIdx == combat._monster2Attack;
+		const MazeMonster &m = map._mobData._monsters[monsterIdx];
+		if (m._monsterData && (monsterIdx == combat._monster2Attack || !target))
+			target = &m;
+	}
+	const int targetY = 186;
 
-		if (!header) {
-			font->drawString(&_hud, "Monsters", rx, y, 140, white);
-			_hud.hLine(rx, y + 11, rx + 140, grey);
-			y += 16;
-			header = true;
-		}
-
-		font->drawString(&_hud, Common::String::format("%c%s", targeted ? '>' : ' ',
-			md._name.substr(0, 17).c_str()), rx - 6, y, 160, targeted ? yellow : white);
-		y += 12;
-		font->drawString(&_hud, Common::String::format("HP %d/%d  AC %d", monster._hp, md._hp, md._armorClass),
-			rx, y, 150, monster._hp * 4 < md._hp ? red : green);
-		y += 12;
-		if (targeted) {
-			const int vals[] = { md._fireResistance, md._electricityResistance, md._coldResistance,
-				md._poisonResistance, md._energyResistance, md._magicResistance, md._phsyicalResistance };
-			font->drawString(&_hud, "Resist:", rx, y, 150, grey);
-			y += 12;
-			for (int r = 0; r < 7; r += 2) {
-				drawElementIcon(pal, rx, y, r);
-				font->drawString(&_hud, Common::String::format("%d%%", vals[r]), rx + 12, y, 58, white);
-				if (r + 1 < 7) {
-					drawElementIcon(pal, rx + 74, y, r + 1);
-					font->drawString(&_hud, Common::String::format("%d%%", vals[r + 1]), rx + 86, y, 58, white);
-				}
-				y += 12;
-			}
-			font->drawString(&_hud, Common::String::format("Dmg %dx%d  Spd %d", md._strikes,
-				md._dmgPerStrike, md._speed), rx, y, 150, grey);
-			y += 12;
-		}
-		y += 4;
+	// Latest journal entry as the current lead
+	y += 6;
+	if (!party._journal.empty()) {
+		const JournalEntry &e = party._journal.back();
+		drawText(x, y, "Latest clue", TS_HEAD); y += 10;
+		Common::Array<Common::String> lines;
+		wrapText(e._title.empty() ? e._text : e._title + ": " + e._text, tw, lines);
+		const int limit = target ? targetY - 4 : HUD_VIEW_H - 14;
+		for (uint i = 0; i < lines.size() && y + 9 <= limit; ++i, y += 9)
+			drawText(x, y, lines[i], TS_INK);
 	}
 
-	// Spell macro buttons
+	if (target) {
+		const MonsterStruct &md = *target->_monsterData;
+		y = targetY;
+		drawText(x, y, "Target", TS_HEAD); y += 10;
+		drawText(x, y, fitText(md._name, tw), TS_INK); y += 9;
+		drawText(x, y, Common::String::format("HP %d/%d", target->_hp, md._hp), target->_hp * 4 < md._hp ? TS_BAD : TS_INK); y += 9;
+		drawText(x, y, Common::String::format("AC %d  Spd %d", md._armorClass, md._speed), TS_INK); y += 11;
+		const int resist[7] = { md._fireResistance, md._electricityResistance, md._coldResistance,
+			md._poisonResistance, md._energyResistance, md._magicResistance, md._phsyicalResistance };
+		for (int r = 0; r < 7; ++r) {
+			int cx = x + (r % 2) * 38, cy = y + (r / 2) * 11;
+			drawElementIcon(cx, cy, r);
+			drawText(cx + 12, cy + 1, Common::String::format("%d%%", resist[r]), TS_INK);
+		}
+	}
+}
+
+void Screen::drawBottomBar() {
+	Party &party = *_vm->_party;
+	const Common::Rect bar(0, HUD_BOTTOM_Y, BACKEND_WIDTH, BACKEND_HEIGHT);
+	drawStone(bar);
+	drawJewels(bar);
+
+	// Active effects
+	const Common::Rect fx(4, HUD_BOTTOM_Y + 4, 152, BACKEND_HEIGHT - 4);
+	drawScroll(fx);
+	int x = fx.left + 6, y = fx.top + 5;
+	drawText(x, y, "Active effects", TS_HEAD, false);
+	y += 11;
+	struct Effect { const char *name; int value; };
+	const Effect effects[] = {
+		{ "Light", party._lightCount }, { "Bless", party._blessed }, { "Power Shield", party._powerShield },
+		{ "Holy Bonus", party._holyBonus }, { "Heroism", party._heroism },
+		{ "Levitate", party._levitateCount }, { "Walk on Water", party._walkOnWaterActive },
+		{ "Wizard Eye", party._wizardEyeActive }, { "Clairvoyance", party._clairvoyanceActive }
+	};
+	int n = 0;
+	for (const Effect &e : effects) {
+		if (!e.value)
+			continue;
+		if (n < 6) {
+			drawText(x, y, e.name, TS_OK);
+			if (e.value > 1)
+				drawTextRight(fx.right - 6, y, Common::String::format("%d", e.value), TS_INK);
+			y += 9;
+		}
+		++n;
+	}
+	if (!n)
+		drawText(x, y, "None", TS_DIM);
+
+	// Extra buttons: stone icon with an engraved label
 	Spells &spells = *_vm->_spells;
-	const Common::Rect rec = MACRO_RECORD_BUTTON, cast = MACRO_CAST_BUTTON;
-	const byte recCol = spells._macroRecording ? red : dim;
-	_hud.fillRect(rec, recCol);
-	_hud.frameRect(rec, grey);
-	font->drawString(&_hud, spells._macroRecording ? "Stop recording (Shift+Z)" : "Record macro (Shift+Z)",
-		rec.left + 4, rec.top + 4, rec.width() - 8, white);
-	_hud.fillRect(cast, dim);
-	_hud.frameRect(cast, grey);
-	font->drawString(&_hud, Common::String::format("Cast macro (Z) [%d]", (int)spells._macro.size()),
-		cast.left + 4, cast.top + 4, cast.width() - 8, spells._macro.empty() ? grey : white);
+	for (int i = 0; i < HUD_BUTTONS; ++i) {
+		const Common::Rect r = hudButtonRect(i);
+		drawArt(*HUD_BUTTON_DEFS[i]._icon, r.left, r.top);
+		drawScroll(Common::Rect(r.left + 26, r.top + 3, r.right, r.bottom - 2));
+		Common::String label = HUD_BUTTON_DEFS[i]._label;
+		int style = TS_INK;
+		if (i == 0 && spells._macroRecording) {
+			label = "Stop rec";
+			style = TS_BAD;
+		} else if (i == 1) {
+			label = Common::String::format("Cast (%d)", (int)spells._macro.size());
+			if (spells._macro.empty())
+				style = TS_DIM;
+		}
+		drawText(r.left + 33, r.top + 9, label, style);
+	}
+}
+
+void Screen::infoAreas(Common::Rect &a, Common::Rect &b) {
+	// Space in the view that the open dialogs leave free
+	const int left = HUD_VIEW_IMG_X, right = HUD_VIEW_IMG_X + 432, bottom = 262;
+	int dlgLeft = BACKEND_WIDTH, dlgBottom = HUD_VIEW_IMG_Y + 140;
+	bool any = false;
+	for (const Common::Rect &r : _overlays) {
+		dlgLeft = MIN(dlgLeft, HUD_DIALOG_X + r.left);
+		dlgBottom = any ? MAX(dlgBottom, HUD_DIALOG_Y + (int)r.bottom) : HUD_DIALOG_Y + (int)r.bottom;
+		any = true;
+	}
+
+	if (any && dlgLeft - left >= 220) {
+		// Dialog on the right: two panels stacked on its left
+		int right2 = dlgLeft - 4;
+		a = Common::Rect(left, HUD_VIEW_IMG_Y, right2, 134);
+		b = Common::Rect(left, 134, right2, bottom);
+	} else {
+		int top = MIN(dlgBottom, bottom - 70);
+		a = Common::Rect(left, top, left + 214, bottom);
+		b = Common::Rect(left + 218, top, right, bottom);
+	}
+	cover(a);
+	cover(b);
+	drawScroll(a);
+	drawScroll(b);
 }
 
 namespace {
@@ -307,237 +737,201 @@ static const byte ELEMENT_COLORS[7][6] = {
  * Returns the element index for a spell damage type name, or -1
  */
 int elementFromName(const char *name) {
-	static const char *const NAMES[6] = { "Fire", "Electrical", "Cold", "Poison", "Energy", "Magic" };
-	for (int i = 0; i < 6; ++i)
+	static const char *const NAMES[7] = { "Fire", "Electrical", "Cold", "Poison", "Energy", "Magic", "Physical" };
+	for (int i = 0; i < 7; ++i)
 		if (!strcmp(name, NAMES[i]))
 			return i;
 	return -1;
 }
 
+bool iconPixel(int elem, int row, int col) {
+	return row >= 0 && row < 9 && col >= 0 && col < 9 && ELEMENT_ICONS[elem][row][col] != '.';
+}
+
 } // End of anonymous namespace
 
-void Screen::drawElementIcon(const byte *pal, int x, int y, int elem) {
+void Screen::drawElementIcon(int x, int y, int elem) {
 	elem = CLIP(elem, 0, 6);
 	const byte *col = ELEMENT_COLORS[elem];
-	const byte main = nearestColor(pal, col[0], col[1], col[2]);
-	const byte accent = nearestColor(pal, col[3], col[4], col[5]);
+	const byte main = artColor(col[0], col[1], col[2]);
+	const byte accent = artColor(col[3], col[4], col[5]);
+	// Dark outline so the icon reads on parchment
+	for (int row = -1; row < 10; ++row) {
+		for (int cx = -1; cx < 10; ++cx) {
+			if (!iconPixel(elem, row, cx) && (iconPixel(elem, row - 1, cx) || iconPixel(elem, row + 1, cx)
+					|| iconPixel(elem, row, cx - 1) || iconPixel(elem, row, cx + 1)))
+				_hud.setPixel(x + cx, y + row, _dark);
+		}
+	}
 	for (int row = 0; row < 9; ++row) {
 		for (int cx = 0; cx < 9; ++cx) {
 			char ch = ELEMENT_ICONS[elem][row][cx];
 			if (ch != '.')
-				_hud.hLine(x + cx, y + row, x + cx, ch == 'o' ? accent : main);
+				_hud.setPixel(x + cx, y + row, ch == 'o' ? accent : main);
 		}
 	}
 }
 
-void Screen::drawJournal(const byte *pal, const Graphics::Font *font) {
+void Screen::drawJournal() {
 	Party &party = *_vm->_party;
-	const byte white = nearestColor(pal, 255, 255, 255);
-	const byte grey = nearestColor(pal, 120, 120, 120);
-	const byte yellow = nearestColor(pal, 255, 220, 60);
-	const byte cyan = nearestColor(pal, 80, 220, 230);
-	const byte dim = nearestColor(pal, 60, 60, 90);
-
+	const Common::Rect r(HUD_VIEW_IMG_X + 8, HUD_VIEW_IMG_Y + 6, HUD_VIEW_IMG_X + 424, 256);
+	cover(r);
+	drawScroll(r);
 	const int count = (int)party._journal.size();
 	const int sel = CLIP(_hudJournalSel, 0, MAX(count - 1, 0));
-	const int rx = GAME_X + SCREEN_WIDTH + 4;
-	int x = 4, y = 6;
+	const int lx = r.left + 10, listW = 130, tx = lx + listW + 12, tw = r.right - 10 - tx;
+	int y = r.top + 8;
 
-	font->drawString(&_hud, _hudJournalTab ? "Quest items" : "Clues and messages", x, y, GAME_X - 8, yellow);
+	drawText(lx, y, "Journal", TS_HEAD, false);
+	drawText(lx + 60, y + 1, _hudJournalTab ? "Quest items" : "Clues", TS_INK);
 	y += 14;
+	const int listTop = y, rows = (r.bottom - 26 - listTop) / 10;
 
 	if (_hudJournalTab == 0) {
-		const int rows = 26;
 		if (!count)
-			font->drawString(&_hud, "Nothing read yet", x, y, GAME_X - 8, grey);
+			drawText(lx, y, "Nothing read yet", TS_DIM);
 		int top = CLIP(sel - rows / 2, 0, MAX(count - rows, 0));
-		for (int i = top; i < count && i < top + rows; ++i) {
+		for (int i = top; i < count && i < top + rows; ++i, y += 10) {
 			const JournalEntry &e = party._journal[i];
 			Common::String label = e._title.empty() ? e._text : e._title;
 			if (i == sel)
-				_hud.fillRect(Common::Rect(x - 2, y - 1, GAME_X - 2, y + 10), dim);
-			font->drawString(&_hud, label.substr(0, 25), x, y, GAME_X - 8, i == sel ? white : grey);
-			y += 12;
+				_hud.fillRect(Common::Rect(lx - 3, y - 1, lx + listW, y + 9), artColor(197, 141, 98));
+			drawText(lx, y, fitText(label, listW - 2), i == sel ? TS_HEAD : TS_INK);
 		}
 
-		y = 6;
 		if (count) {
 			const JournalEntry &e = party._journal[sel];
-			font->drawString(&_hud, e._place.empty() ? Common::String::format("Map %d", e._mazeId).c_str() : e._place.substr(0, 24).c_str(),
-				rx, y, 150, cyan);
-			y += 12;
-			if (!e._title.empty()) {
-				font->drawString(&_hud, e._title.substr(0, 24), rx, y, 150, yellow);
-				y += 12;
-			}
-			y += 4;
+			int ty = listTop - 14;
+			drawText(tx, ty, fitText(e._title.empty() ? Common::String("Message") : e._title, tw), TS_HEAD, false);
+			ty += 11;
+			drawText(tx, ty, fitText(e._place.empty() ? Common::String::format("Map %d", e._mazeId) : e._place, tw), TS_DIM);
+			ty += 13;
 			Common::Array<Common::String> lines;
-			font->wordWrapText(e._text, 150, lines);
-			for (uint i = 0; i < lines.size() && y < BACKEND_HEIGHT - 30; ++i, y += 11)
-				font->drawString(&_hud, lines[i], rx, y, 156, white);
+			wrapText(e._text, tw, lines);
+			for (uint i = 0; i < lines.size() && ty < r.bottom - 26; ++i, ty += 10)
+				drawText(tx, ty, lines[i], TS_INK);
+			drawTextRight(r.right - 10, r.bottom - 16, Common::String::format("%d of %d", sel + 1, count), TS_INK);
 		}
-		font->drawString(&_hud, "Up/Down: browse", rx, BACKEND_HEIGHT - 36, 150, grey);
-		font->drawString(&_hud, "Tab: quest items", rx, BACKEND_HEIGHT - 24, 150, grey);
-		font->drawString(&_hud, "Esc or J: close", rx, BACKEND_HEIGHT - 12, 150, grey);
+		drawText(lx, r.bottom - 16, "Up/Down  Tab: quest items  Esc: close", TS_DIM);
 	} else {
 		const char **names = (_vm->getGameID() == GType_Swords) ? Res.QUEST_ITEM_NAMES_SWORDS : Res.QUEST_ITEM_NAMES;
 		const int total = (_vm->getGameID() == GType_Swords) ? TOTAL_QUEST_ITEMS_SWORDS : TOTAL_QUEST_ITEMS;
-		bool any = false;
-		for (int i = 0; i < total && y < BACKEND_HEIGHT - 12; ++i) {
-			if (party._questItems[i]) {
-				font->drawString(&_hud, Common::String::format("%s", names[i]).substr(0, 25), x, y, GAME_X - 8, white);
-				y += 12;
-				any = true;
-			}
+		int n = 0;
+		const int colW = (r.right - 10 - lx) / 2;
+		for (int i = 0; i < total; ++i) {
+			if (!party._questItems[i])
+				continue;
+			int col = n / rows, row = n % rows;
+			if (col < 2)
+				drawText(lx + col * colW, listTop + row * 10, fitText(names[i], colW - 6), TS_INK);
+			++n;
 		}
-		if (!any)
-			font->drawString(&_hud, "None", x, y, GAME_X - 8, grey);
-		font->drawString(&_hud, "Tab: clues", rx, BACKEND_HEIGHT - 24, 150, grey);
-		font->drawString(&_hud, "Esc or J: close", rx, BACKEND_HEIGHT - 12, 150, grey);
+		if (!n)
+			drawText(lx, y, "None", TS_DIM);
+		drawText(lx, r.bottom - 16, "Tab: clues  Esc: close", TS_DIM);
 	}
 }
 
-void Screen::drawTeleportList(const byte *pal, const Graphics::Font *font) {
+void Screen::drawTeleportList() {
 	Party &party = *_vm->_party;
-	const byte white = nearestColor(pal, 255, 255, 255);
-	const byte grey = nearestColor(pal, 120, 120, 120);
-	const byte yellow = nearestColor(pal, 255, 220, 60);
-	const byte cyan = nearestColor(pal, 80, 220, 230);
-	const byte dim = nearestColor(pal, 60, 60, 90);
-
+	const Common::Rect r(HUD_VIEW_IMG_X + 8, HUD_VIEW_IMG_Y + 6, HUD_VIEW_IMG_X + 424, 256);
+	cover(r);
+	drawScroll(r);
 	const int count = (int)party._visitedPlaces.size();
 	const int sel = CLIP(_hudTeleportSel, 0, MAX(count - 1, 0));
-	const int rows = 26;
-	int x = 4, y = 6;
-	font->drawString(&_hud, "Visited places", x, y, GAME_X - 8, yellow);
+	const int lx = r.left + 10, listW = 170, tx = lx + listW + 14, tw = r.right - 10 - tx;
+	int y = r.top + 8;
+	drawText(lx, y, "Visited places", TS_HEAD, false);
 	y += 14;
+	const int listTop = y, rows = (r.bottom - 26 - listTop) / 10;
 	int top = CLIP(sel - rows / 2, 0, MAX(count - rows, 0));
-	for (int i = top; i < count && i < top + rows; ++i) {
+	for (int i = top; i < count && i < top + rows; ++i, y += 10) {
 		const VisitedPlace &p = party._visitedPlaces[i];
 		Common::String name = p._name.empty() ? Common::String::format("Map %d", p._mazeId) : p._name;
 		if (i == sel)
-			_hud.fillRect(Common::Rect(x - 2, y - 1, GAME_X - 2, y + 10), dim);
-		font->drawString(&_hud, name.substr(0, 25), x, y, GAME_X - 8, i == sel ? white : grey);
-		y += 12;
+			_hud.fillRect(Common::Rect(lx - 3, y - 1, lx + listW, y + 9), artColor(197, 141, 98));
+		drawText(lx, y, fitText(name, listW - 2), i == sel ? TS_HEAD : TS_INK);
 	}
 
-	const int rx = GAME_X + SCREEN_WIDTH + 4;
-	y = 6;
-	font->drawString(&_hud, "Teleport", rx, y, 150, yellow);
-	y += 16;
+	int ty = listTop - 14;
+	drawText(tx, ty, "Teleport", TS_HEAD, false);
+	ty += 14;
 	if (count) {
 		const VisitedPlace &p = party._visitedPlaces[sel];
 		Common::String name = p._name.empty() ? Common::String::format("Map %d", p._mazeId) : p._name;
-		font->drawString(&_hud, name.substr(0, 24), rx, y, 150, white);
-		y += 14;
-		font->drawString(&_hud, Common::String::format("Map %d (%s)", p._mazeId, p._ccNum ? "Darkside" : "Clouds"), rx, y, 150, cyan);
-		y += 12;
-		font->drawString(&_hud, Common::String::format("Entrance (%d, %d)", p._pos.x, p._pos.y), rx, y, 150, cyan);
-		y += 24;
+		Common::Array<Common::String> lines;
+		wrapText(name, tw, lines);
+		for (uint i = 0; i < lines.size(); ++i, ty += 10)
+			drawText(tx, ty, lines[i], TS_HEAD);
+		ty += 4;
+		drawText(tx, ty, p._ccNum ? "Darkside" : "Clouds", TS_INK); ty += 10;
+		drawText(tx, ty, Common::String::format("Map %d", p._mazeId), TS_INK); ty += 10;
+		drawText(tx, ty, Common::String::format("Entrance %d, %d", p._pos.x, p._pos.y), TS_INK); ty += 16;
 	}
-	font->drawString(&_hud, "Up/Down: choose", rx, y, 150, grey); y += 12;
-	font->drawString(&_hud, "PgUp/PgDn: jump", rx, y, 150, grey); y += 12;
-	font->drawString(&_hud, "Enter: travel there", rx, y, 150, grey); y += 12;
-	font->drawString(&_hud, "Esc or T: cancel", rx, y, 150, grey);
+	drawText(tx, ty, "Up/Down: choose", TS_DIM); ty += 10;
+	drawText(tx, ty, "PgUp/PgDn: jump", TS_DIM); ty += 10;
+	drawText(tx, ty, "Enter: travel", TS_DIM); ty += 10;
+	drawText(tx, ty, "Esc or T: cancel", TS_DIM);
 }
 
-void Screen::drawCharacterBreakdown(const byte *pal, const Graphics::Font *font) {
+void Screen::drawCharacterBreakdown() {
 	const Character &c = *_hudCharacter;
-	const byte white = nearestColor(pal, 255, 255, 255);
-	const byte grey = nearestColor(pal, 120, 120, 120);
-	const byte green = nearestColor(pal, 60, 220, 60);
-	const byte red = nearestColor(pal, 220, 40, 40);
-	const byte yellow = nearestColor(pal, 255, 220, 60);
-	const byte cyan = nearestColor(pal, 80, 220, 230);
+	Common::Rect a, b;
+	infoAreas(a, b);
 
-	// Left panel: attributes. Columns are base, equipment, temporary and total
-	int x = 4, y = 6;
-	font->drawString(&_hud, c._name.substr(0, 18), x, y, GAME_X - 8, yellow);
-	y += 14;
-	font->drawString(&_hud, "Attribute", x, y, 60, grey);
-	font->drawString(&_hud, "Base", 62, y, 26, white);
-	font->drawString(&_hud, "Item", 90, y, 26, cyan);
-	font->drawString(&_hud, "Temp", 118, y, 26, green);
-	font->drawString(&_hud, "Tot", 146, y, 14, yellow);
-	y += 12;
-	_hud.hLine(x, y, GAME_X - 4, grey);
-	y += 4;
+	// Attributes: base, equipment, temporary and total
+	int x = a.left + 8, y = a.top + 6;
+	const int cols[4] = { a.left + 96, a.left + 124, a.left + 154, a.left + 186 };
+	drawText(x, y, "Attribute", TS_HEAD);
+	const char *heads[4] = { "Base", "Item", "Temp", "Tot" };
+	for (int k = 0; k < 4; ++k)
+		drawText(cols[k], y, heads[k], TS_HEAD);
+	y += 10;
 
 	static const char *const ATTR_NAMES[7] = { "Might", "Intellect", "Personality",
 		"Endurance", "Speed", "Accuracy", "Luck" };
-	for (int a = 0; a < 7; ++a) {
-		Attribute attr = (Attribute)a;
-		int base = c.getStat(attr, true);
-		int total = c.getStat(attr);
-		int item = c.itemScan(a);
-		int temp = total - base;
-		// itemScan is already included in the base-only value, so split it out
-		base -= item;
-		const AttributePair *ap = nullptr;
-		switch (a) {
-		case MIGHT: ap = &c._might; break;
-		case INTELLECT: ap = &c._intellect; break;
-		case PERSONALITY: ap = &c._personality; break;
-		case ENDURANCE: ap = &c._endurance; break;
-		case SPEED: ap = &c._speed; break;
-		case ACCURACY: ap = &c._accuracy; break;
-		case LUCK: ap = &c._luck; break;
-		}
-		(void)ap;
-		font->drawString(&_hud, ATTR_NAMES[a], x, y, 60, white);
-		font->drawString(&_hud, Common::String::format("%d", base), 62, y, 26, white);
-		font->drawString(&_hud, item ? Common::String::format("%+d", item) : Common::String("-"), 90, y, 26, item ? (item > 0 ? cyan : red) : grey);
-		font->drawString(&_hud, temp ? Common::String::format("%+d", temp) : Common::String("-"), 118, y, 26, temp ? (temp > 0 ? green : red) : grey);
-		font->drawString(&_hud, Common::String::format("%d", total), 146, y, 14, yellow);
-		y += 12;
-	}
-	y += 6;
-	int acBase = c.getArmorClass(true), acTot = c.getArmorClass();
-	font->drawString(&_hud, "Armor Class", x, y, 60, white);
-	font->drawString(&_hud, Common::String::format("%d", acBase - c.itemScan(9)), 62, y, 26, white);
-	font->drawString(&_hud, Common::String::format("%+d", c.itemScan(9)), 90, y, 26, cyan);
-	font->drawString(&_hud, Common::String::format("%+d", acTot - acBase), 118, y, 26, green);
-	font->drawString(&_hud, Common::String::format("%d", acTot), 146, y, 14, yellow);
-	y += 12;
-	font->drawString(&_hud, "Level", x, y, 60, white);
-	font->drawString(&_hud, Common::String::format("%d", c._level._permanent), 62, y, 26, white);
-	font->drawString(&_hud, "-", 90, y, 26, grey);
-	font->drawString(&_hud, c._level._temporary ? Common::String::format("%+d", c._level._temporary) : Common::String("-"), 118, y, 26, green);
-	font->drawString(&_hud, Common::String::format("%d", c.getCurrentLevel()), 146, y, 14, yellow);
-
-	// Right panel: resistances
-	const int rx = GAME_X + SCREEN_WIDTH + 4;
-	y = 6;
-	font->drawString(&_hud, "Resistances", rx, y, 150, yellow);
-	y += 14;
-	font->drawString(&_hud, "Type", rx, y, 40, grey);
-	font->drawString(&_hud, "Base", rx + 44, y, 26, white);
-	font->drawString(&_hud, "Item", rx + 74, y, 26, cyan);
-	font->drawString(&_hud, "Temp", rx + 104, y, 26, green);
-	font->drawString(&_hud, "Tot", rx + 134, y, 22, yellow);
-	y += 12;
-	_hud.hLine(rx, y, BACKEND_WIDTH - 4, grey);
-	y += 4;
-	struct ResistRow { int elem; const AttributePair *ap; int itemId; };
-	const ResistRow rows[] = {
-		{ 0, &c._fireResistance, 11 }, { 1, &c._electricityResistance, 12 },
-		{ 2, &c._coldResistance, 13 }, { 3, &c._poisonResistance, 14 },
-		{ 4, &c._energyResistance, 15 }, { 5, &c._magicResistance, 16 }
+	auto row = [&](const char *name, int base, int item, int temp, int total) {
+		drawText(x, y, name, TS_INK);
+		drawText(cols[0], y, Common::String::format("%d", base), TS_INK);
+		drawText(cols[1], y, item ? Common::String::format("%+d", item) : Common::String("-"), item ? (item > 0 ? TS_OK : TS_BAD) : TS_INK);
+		drawText(cols[2], y, temp ? Common::String::format("%+d", temp) : Common::String("-"), temp ? (temp > 0 ? TS_OK : TS_BAD) : TS_INK);
+		drawText(cols[3], y, Common::String::format("%d", total), TS_HEAD);
+		y += 10;
 	};
-	for (const ResistRow &r : rows) {
-		int item = c.itemScan(r.itemId);
-		int base = r.ap->_permanent, temp = r.ap->_temporary;
-		drawElementIcon(pal, rx + 2, y, r.elem);
-		font->drawString(&_hud, Common::String::format("%d", base), rx + 44, y, 26, white);
-		font->drawString(&_hud, item ? Common::String::format("%+d", item) : Common::String("-"), rx + 74, y, 26, item ? cyan : grey);
-		font->drawString(&_hud, temp ? Common::String::format("%+d", temp) : Common::String("-"), rx + 104, y, 26, temp ? green : grey);
-		font->drawString(&_hud, Common::String::format("%d", base + item + temp), rx + 134, y, 22, yellow);
-		y += 12;
+	for (int i = 0; i < 7; ++i) {
+		Attribute attr = (Attribute)i;
+		int base = c.getStat(attr, true), total = c.getStat(attr), item = c.itemScan(i);
+		row(ATTR_NAMES[i], base - item, item, total - base, total);
 	}
-	y += 8;
-	font->drawString(&_hud, "Base = natural + age", rx, y, 156, grey); y += 12;
-	font->drawString(&_hud, "Item = equipment bonus", rx, y, 156, cyan); y += 12;
-	font->drawString(&_hud, "Temp = spells, wells, etc.", rx, y, 156, green); y += 12;
+	int acBase = c.getArmorClass(true), acTot = c.getArmorClass();
+	row("Armor class", acBase - c.itemScan(9), c.itemScan(9), acTot - acBase, acTot);
+
+	// Resistances
+	x = b.left + 8;
+	y = b.top + 6;
+	const int rcols[4] = { b.left + 76, b.left + 104, b.left + 134, b.left + 166 };
+	drawText(x, y, "Resist", TS_HEAD);
+	for (int k = 0; k < 4; ++k)
+		drawText(rcols[k], y, heads[k], TS_HEAD);
+	y += 11;
+	struct ResistRow { const char *name; const AttributePair *ap; int itemId; };
+	const ResistRow rows[] = {
+		{ "Fire", &c._fireResistance, 11 }, { "Elec", &c._electricityResistance, 12 },
+		{ "Cold", &c._coldResistance, 13 }, { "Poison", &c._poisonResistance, 14 },
+		{ "Energy", &c._energyResistance, 15 }, { "Magic", &c._magicResistance, 16 }
+	};
+	for (int i = 0; i < 6; ++i) {
+		const ResistRow &r = rows[i];
+		int item = c.itemScan(r.itemId), base = r.ap->_permanent, temp = r.ap->_temporary;
+		drawElementIcon(x, y - 1, i);
+		drawText(x + 13, y, r.name, TS_INK);
+		drawText(rcols[0], y, Common::String::format("%d", base), TS_INK);
+		drawText(rcols[1], y, item ? Common::String::format("%+d", item) : Common::String("-"), item ? TS_OK : TS_INK);
+		drawText(rcols[2], y, temp ? Common::String::format("%+d", temp) : Common::String("-"), temp ? TS_OK : TS_INK);
+		drawText(rcols[3], y, Common::String::format("%d", base + item + temp), TS_HEAD);
+		y += 11;
+	}
+	drawText(x, y + 2, "Item = equipment, Temp = spells", TS_DIM);
 }
 
 namespace {
@@ -678,79 +1072,77 @@ ItemStats getItemStats(const XeenItem &item, int category, const Character &c) {
 
 } // End of anonymous namespace
 
-void Screen::drawSpellInfo(const byte *pal, const Graphics::Font *font) {
+void Screen::drawSpellInfo() {
 	const Character &c = *_hudSpellCaster;
 	Spells &spells = *_vm->_spells;
-	const byte white = nearestColor(pal, 255, 255, 255);
-	const byte grey = nearestColor(pal, 120, 120, 120);
-	const byte yellow = nearestColor(pal, 255, 220, 60);
-	const byte orange = nearestColor(pal, 255, 150, 40);
-	const byte green = nearestColor(pal, 60, 220, 60);
 	const int level = c.getCurrentLevel();
+	Common::Rect a, b;
+	infoAreas(a, b);
 
-	// Left panel: all damaging/offensive spells the character can cast
-	int x = 4, y = 6;
-	font->drawString(&_hud, Common::String::format("Attack spells (Lv %d)", level), x, y, GAME_X - 8, yellow);
-	y += 14;
-	for (uint i = 0; i < _hudSpellIds.size() && y < BACKEND_HEIGHT - 12; ++i) {
+	// All attack spells the character knows
+	int x = a.left + 8, y = a.top + 6;
+	drawText(x, y, Common::String::format("Attack spells (level %d)", level), TS_HEAD);
+	y += 11;
+	Common::Array<int> attack;
+	for (uint i = 0; i < _hudSpellIds.size(); ++i)
+		if (findSpellDamage(_hudSpellIds[i]))
+			attack.push_back(i);
+	const int rows = MAX((a.bottom - 6 - y) / 9, 1);
+	const int colW = (a.width() - 16) / (attack.size() > (uint)rows ? 2 : 1);
+	for (uint n = 0; n < attack.size() && (int)n < rows * 2; ++n) {
+		int i = attack[n];
 		const SpellDamageInfo *d = findSpellDamage(_hudSpellIds[i]);
-		if (!d)
-			continue;
-		bool sel = (int)i == _hudSpellSelected;
-		Common::String name = spells._spellNames[_hudSpellIds[i]].substr(0, 12);
-		font->drawString(&_hud, name, x, y, 90, sel ? yellow : white);
-		font->drawString(&_hud, Common::String::format("%s %s", rangeShort(d->_range), damageText(*d, level).c_str()),
-			x + 92, y, GAME_X - x - 94, sel ? yellow : orange);
-		y += 11;
+		bool sel = i == _hudSpellSelected;
+		int cx = x + (n / rows) * colW, cy = y + (n % rows) * 9;
+		Common::String dmg = Common::String::format("%s %s", rangeShort(d->_range), damageText(*d, level).c_str());
+		int dw = textWidth(dmg);
+		drawText(cx, cy, fitText(spells._spellNames[_hudSpellIds[i]], colW - dw - 8), sel ? TS_HEAD : TS_INK);
+		drawTextRight(cx + colW - 6, cy, dmg, sel ? TS_HEAD : TS_OK);
 	}
+	if (attack.empty())
+		drawText(x, y, "None", TS_DIM);
 
-	// Right panel: details of the selected spell
-	const int rx = GAME_X + SCREEN_WIDTH + 4;
-	y = 6;
-	font->drawString(&_hud, "Spell details", rx, y, 150, yellow);
-	y += 14;
+	// Details of the selected spell
+	x = b.left + 8;
+	y = b.top + 6;
+	drawText(x, y, "Spell details", TS_HEAD);
+	y += 11;
 	if (_hudSpellSelected < 0 || _hudSpellSelected >= (int)_hudSpellIds.size()) {
-		font->drawString(&_hud, "Select a spell (1-0)", rx, y, 156, grey);
+		drawText(x, y, "Select a spell", TS_DIM);
 		return;
 	}
 	int spellId = _hudSpellIds[_hudSpellSelected];
-	font->drawString(&_hud, spells._spellNames[spellId].substr(0, 22), rx, y, 156, white);
-	y += 14;
-	font->drawString(&_hud, Common::String::format("SP cost: %d", spells.calcSpellPoints(spellId, c.getSpellsExpenseFactor())), rx, y, 156, grey);
-	y += 12;
+	drawText(x, y, fitText(spells._spellNames[spellId], b.width() - 16), TS_INK, false);
+	y += 11;
+	drawText(x, y, Common::String::format("SP cost %d", spells.calcSpellPoints(spellId, c.getSpellsExpenseFactor())), TS_INK);
+	y += 10;
 	const SpellDamageInfo *d = findSpellDamage(spellId);
 	if (!d) {
-		font->drawString(&_hud, "Utility spell", rx, y, 156, green);
+		drawText(x, y, "Utility spell", TS_OK);
 		return;
 	}
-	font->drawString(&_hud, "Type:", rx, y, 40, orange);
-	drawElementIcon(pal, rx + 42, y, elementFromName(d->_type));
-	y += 12;
-	font->drawString(&_hud, Common::String::format("Range: %s", rangeName(d->_range)), rx, y, 156, white);
-	y += 12;
+	int elem = elementFromName(d->_type);
+	if (elem >= 0) {
+		drawElementIcon(x, y - 1, elem);
+		drawText(x + 13, y, d->_type, TS_INK);
+	} else {
+		drawText(x, y, d->_type, TS_INK);
+	}
+	y += 10;
+	drawText(x, y, rangeName(d->_range), TS_INK);
+	y += 10;
 	if (d->_max) {
-		font->drawString(&_hud, Common::String::format("Damage: %s", damageText(*d, level).c_str()), rx, y, 156, yellow);
-		y += 12;
-		if (d->_perLevel)
-			font->drawString(&_hud, Common::String::format("(%d-%d x level %d)", d->_min, d->_max, level), rx, y, 156, grey);
-		else
-			font->drawString(&_hud, "(fixed, not level based)", rx, y, 156, grey);
+		drawText(x, y, Common::String::format("Damage %s", damageText(*d, level).c_str()), TS_HEAD);
+		y += 10;
+		drawText(x, y, d->_perLevel ? Common::String::format("%d-%d x level %d", d->_min, d->_max, level)
+			: Common::String("Fixed, not level based"), TS_DIM);
 	}
 }
 
-void Screen::drawItemCompare(const byte *pal, const Graphics::Font *font) {
+void Screen::drawItemCompare(const Common::Rect &r) {
 	const Character &c = *_hudItemCharacter;
 	const XeenItem &sel = *_hudItemSelected;
-	const byte white = nearestColor(pal, 255, 255, 255);
-	const byte grey = nearestColor(pal, 120, 120, 120);
-	const byte yellow = nearestColor(pal, 255, 220, 60);
-	const byte green = nearestColor(pal, 60, 220, 60);
-	const byte red = nearestColor(pal, 220, 40, 40);
-
-	if (_hudItemCategory != CATEGORY_WEAPON && _hudItemCategory != CATEGORY_ARMOR)
-		return;
-	if (sel.empty())
-		return;
+	int x = r.left + 8, y = r.top + 6;
 
 	// Find what is currently equipped in the same slot
 	const XeenItem *cur = nullptr;
@@ -762,128 +1154,124 @@ void Screen::drawItemCompare(const byte *pal, const Graphics::Font *font) {
 		for (uint i = 0; i < c._armor.size(); ++i)
 			if (!c._armor[i].empty() && c._armor[i]._frame == slot) { cur = &c._armor[i]; break; }
 	}
+	drawText(x, y, "If equipped", TS_HEAD);
+	y += 11;
 	if (cur == &sel) {
-		font->drawString(&_hud, "Selected item is already equipped", GAME_X + 4, GAME_Y + SCREEN_HEIGHT + 4, 312, grey);
+		drawText(x, y, "Already equipped", TS_DIM);
 		return;
 	}
+	drawText(x, y, cur ? "Change vs. current item" : "Nothing in that slot now", TS_DIM);
+	y += 11;
 
 	ItemStats a = getItemStats(sel, _hudItemCategory, c);
 	ItemStats b;
 	if (cur)
 		b = getItemStats(*cur, _hudItemCategory, c);
 
-	const int x0 = GAME_X + 4;
-	int y = GAME_Y + SCREEN_HEIGHT + 4;
-	font->drawString(&_hud, cur ? "If equipped, change vs. current item:" : "If equipped (nothing in that slot now):", x0, y, 312, yellow);
-	y += 13;
-
 	struct Row { Common::String text; int delta; int elem; };
 	Common::Array<Row> rows;
-	auto add = [&](const Common::String &label, int delta, bool tenths = false, int elem = -1) {
+	auto add = [&](const Common::String &label, int delta, bool tenths, int elem) {
 		if (!delta)
 			return;
 		Common::String v = tenths ? Common::String::format("%+d.%d", delta / 10, ABS(delta) % 10)
 			: Common::String::format("%+d", delta);
 		if (tenths && delta < 0 && delta > -10)
 			v = Common::String::format("-0.%d", -delta);
-		Row r;
-		r.text = Common::String::format("%s %s", label.c_str(), v.c_str());
-		r.delta = delta;
-		r.elem = elem;
-		rows.push_back(r);
+		Row row;
+		row.text = label.empty() ? v : Common::String::format("%s %s", label.c_str(), v.c_str());
+		row.delta = delta;
+		row.elem = elem;
+		rows.push_back(row);
 	};
-
 	if (_hudItemCategory == CATEGORY_WEAPON) {
-		add("Avg dmg", a._avgDmgTenths - b._avgDmgTenths, true);
-		add("Hit %", a._hit - b._hit);
+		add("Avg dmg", a._avgDmgTenths - b._avgDmgTenths, true, -1);
+		add("Hit %", a._hit - b._hit, false, -1);
 		for (int e = 0; e < 6; ++e)
 			add("dmg", a._elemDmg[e] - b._elemDmg[e], false, e);
 	} else {
-		add("Armor", a._ac - b._ac);
+		add("Armor", a._ac - b._ac, false, -1);
 		for (int e = 0; e < 6; ++e)
-			add("res", a._res[e] - b._res[e], false, e);
+			add("", a._res[e] - b._res[e], false, e);
 	}
 	for (int t = 0; t < 10; ++t)
-		add(Res.ATTRIBUTE_NAMES[t], a._attr[t] - b._attr[t]);
+		add(Res.ATTRIBUTE_NAMES[t], a._attr[t] - b._attr[t], false, -1);
 
 	if (rows.empty()) {
-		font->drawString(&_hud, "No change", x0, y, 312, grey);
+		drawText(x, y, "No change", TS_INK);
 		return;
 	}
-	int col = 0, y0 = y;
-	for (uint i = 0; i < rows.size(); ++i) {
-		int x = x0 + col * 104;
+	const int colW = (r.width() - 16) / 2;
+	const int maxRows = MAX((r.bottom - 6 - y) / 10, 1);
+	for (uint i = 0; i < rows.size() && (int)i < maxRows * 2; ++i) {
+		int cx = x + (i / maxRows) * colW, cy = y + (i % maxRows) * 10;
+		int style = rows[i].delta > 0 ? TS_OK : TS_BAD;
 		if (rows[i].elem >= 0) {
-			drawElementIcon(pal, x, y, rows[i].elem);
-			font->drawString(&_hud, rows[i].text, x + 11, y, 91, rows[i].delta > 0 ? green : red);
+			drawElementIcon(cx, cy - 1, rows[i].elem);
+			drawText(cx + 12, cy, fitText(rows[i].text, colW - 14), style);
 		} else {
-			font->drawString(&_hud, rows[i].text, x, y, 102, rows[i].delta > 0 ? green : red);
-		}
-		if (++col == 3) {
-			col = 0;
-			y += 11;
-			if (y > BACKEND_HEIGHT - 12)
-				break;
+			drawText(cx, cy, fitText(rows[i].text, colW - 2), style);
 		}
 	}
-	(void)y0;
 }
 
-void Screen::drawItemBreakdown(const byte *pal, const Graphics::Font *font) {
+void Screen::drawItemBreakdown() {
 	const Character &c = *_hudItemCharacter;
-	const byte white = nearestColor(pal, 255, 255, 255);
-	const byte grey = nearestColor(pal, 120, 120, 120);
-	const byte green = nearestColor(pal, 60, 220, 60);
-	const byte red = nearestColor(pal, 220, 40, 40);
-	const byte yellow = nearestColor(pal, 255, 220, 60);
-	const byte cyan = nearestColor(pal, 80, 220, 230);
-	const byte orange = nearestColor(pal, 255, 150, 40);
+	Common::Rect a, b;
+	infoAreas(a, b);
 
-	// Left panel: modifiers provided by all equipped items, grouped by type
-	int x = 4, y = 6;
-	font->drawString(&_hud, "Equipment modifiers", x, y, GAME_X - 8, yellow);
-	y += 14;
-	font->drawString(&_hud, Common::String::format("Backpack page %d/%d (PgUp/PgDn)", _hudItemPage + 1, INV_PAGES), x, y, GAME_X - 8, grey);
-	y += 14;
+	// Equipment: armor pieces, totals and modifiers
+	int x = a.left + 8, y = a.top + 6;
+	drawText(x, y, "Equipment", TS_HEAD);
+	drawTextRight(a.right - 8, y, Common::String::format("Page %d/%d", _hudItemPage + 1, INV_PAGES), TS_OK);
+	y += 11;
+	int n = 0;
+	for (uint i = 0; i < c._armor.size() && n < 4; ++i) {
+		const XeenItem &it = c._armor[i];
+		if (it.empty() || !it.isEquipped())
+			continue;
+		int ac = getItemStats(it, CATEGORY_ARMOR, c)._ac;
+		drawText(x, y, fitText(Res.ARMOR_NAMES[it._id], a.width() - 50), TS_INK);
+		drawTextRight(a.right - 8, y, Common::String::format("%+d", ac), TS_OK);
+		y += 9;
+		++n;
+	}
+	int acBase = c.getArmorClass(true), items = c.itemScan(9);
+	drawText(x, y, "Armor class", TS_INK);
+	drawTextRight(a.right - 8, y, Common::String::format("%d + %d = %d", acBase - items, items, acBase), TS_HEAD);
+	y += 11;
+
 	static const char *const ATTR_NAMES[7] = { "Might", "Intellect", "Personality",
 		"Endurance", "Speed", "Accuracy", "Luck" };
-	font->drawString(&_hud, "Attribute modifiers", x, y, GAME_X - 8, cyan);
-	y += 12;
-	bool any = false;
-	for (int a = 0; a < 7; ++a) {
-		int v = c.itemScan(a);
-		if (v) {
-			font->drawString(&_hud, Common::String::format("%s %+d", ATTR_NAMES[a], v), x + 6, y, GAME_X - 12, v > 0 ? green : red);
-			y += 12;
-			any = true;
-		}
+	Common::String attrs;
+	for (int i = 0; i < 7; ++i) {
+		int v = c.itemScan(i);
+		if (v)
+			attrs += Common::String::format("%s%s %+d", attrs.empty() ? "" : ", ", ATTR_NAMES[i], v);
 	}
-	if (!any) { font->drawString(&_hud, "none", x + 6, y, GAME_X - 12, grey); y += 12; }
-	y += 6;
-	font->drawString(&_hud, "Armor modifier", x, y, GAME_X - 8, cyan);
-	y += 12;
-	font->drawString(&_hud, Common::String::format("AC %+d", c.itemScan(9)), x + 6, y, GAME_X - 12, white);
-	y += 18;
-	font->drawString(&_hud, "Resistance modifiers", x, y, GAME_X - 8, cyan);
-	y += 12;
-	any = false;
+	if (!attrs.empty()) {
+		drawText(x, y, fitText(attrs, a.width() - 16), TS_OK);
+		y += 10;
+	}
+	drawText(x, y, "Resistances", TS_HEAD);
+	y += 10;
 	for (int r = 0; r < 6; ++r) {
 		int v = c.itemScan(11 + r);
-		if (v) {
-			drawElementIcon(pal, x + 6, y, r);
-			font->drawString(&_hud, Common::String::format("%+d", v), x + 20, y, GAME_X - 26, green);
-			y += 12;
-			any = true;
-		}
+		int cx = x + (r % 3) * 66, cy = y + (r / 3) * 10;
+		drawElementIcon(cx, cy - 1, r);
+		drawText(cx + 12, cy, v ? Common::String::format("%+d", v) : Common::String("-"), v ? TS_OK : TS_INK);
 	}
-	if (!any) font->drawString(&_hud, "none", x + 6, y, GAME_X - 12, grey);
 
-	// Right panel: damage breakdown for the equipped weapon
-	const int rx = GAME_X + SCREEN_WIDTH + 4;
-	y = 6;
-	font->drawString(&_hud, "Weapon damage", rx, y, 150, yellow);
-	y += 14;
+	// Compare the selected item, or show the equipped weapon's damage
+	if (_hudItemSelected && !_hudItemSelected->empty() &&
+			(_hudItemCategory == CATEGORY_WEAPON || _hudItemCategory == CATEGORY_ARMOR)) {
+		drawItemCompare(b);
+		return;
+	}
 
+	x = b.left + 8;
+	y = b.top + 6;
+	drawText(x, y, "Weapon", TS_HEAD);
+	y += 11;
 	const XeenItem *weapon = nullptr;
 	for (uint i = 0; i < c._weapons.size(); ++i) {
 		const XeenItem &it = c._weapons[i];
@@ -893,68 +1281,53 @@ void Screen::drawItemBreakdown(const byte *pal, const Graphics::Font *font) {
 		}
 	}
 	if (!weapon) {
-		font->drawString(&_hud, "No weapon equipped", rx, y, 150, grey);
+		drawText(x, y, "No weapon equipped", TS_DIM);
 		return;
 	}
-
 	int dice = Res.WEAPON_DAMAGE_BASE[weapon->_id], die = Res.WEAPON_DAMAGE_MULTIPLIER[weapon->_id];
-	font->drawString(&_hud, Res.WEAPON_NAMES[weapon->_id], rx, y, 150, white);
-	y += 14;
 	int minDmg = dice, maxDmg = dice * die;
-	font->drawString(&_hud, Common::String::format("Base: %dd%d  (%d-%d)", dice, die, minDmg, maxDmg), rx, y, 156, white);
-	y += 16;
-	font->drawString(&_hud, "Modifiers", rx, y, 150, grey);
-	_hud.hLine(rx, y + 11, BACKEND_WIDTH - 4, grey);
-	y += 15;
+	Common::String base = Common::String::format("%dd%d (%d-%d)", dice, die, minDmg, maxDmg);
+	drawText(x, y, fitText(Res.WEAPON_NAMES[weapon->_id], b.width() - textWidth(base) - 20), TS_INK);
+	drawTextRight(b.right - 8, y, base, TS_INK);
+	y += 11;
 
+	auto mod = [&](const Common::String &text, const char *why, int style, int elem) {
+		int tx = x;
+		if (elem >= 0) {
+			drawElementIcon(x, y - 1, elem);
+			tx += 12;
+		}
+		drawText(tx, y, text, style);
+		drawTextRight(b.right - 8, y, why, TS_DIM);
+		y += 9;
+	};
 	int flatBonus = 0;
 	if (!weapon->isBad() && weapon->_material >= 37 && weapon->_material <= 58) {
 		int dmg = Res.METAL_DAMAGE[weapon->_material - 37];
 		int hit = Res.METAL_DAMAGE_PERCENT[weapon->_material - 37];
 		flatBonus += dmg;
-		font->drawString(&_hud, Common::String::format("%+d dmg %+d%% hit", dmg, hit), rx, y, 100, green);
-		font->drawString(&_hud, "(weapon)", rx + 104, y, 50, grey);
-		y += 12;
+		mod(Common::String::format("%+d dmg %+d%% hit", dmg, hit), "weapon", TS_OK, -1);
 	}
 	int might = c.statBonus(c.getStat(MIGHT));
 	flatBonus += might;
-	font->drawString(&_hud, Common::String::format("%+d dmg Might", might), rx, y, 100, might >= 0 ? green : red);
-	font->drawString(&_hud, "(attrib)", rx + 104, y, 50, grey);
-	y += 12;
-	if (!weapon->isBad() && weapon->_material < 37 && Res.ELEMENTAL_DAMAGE[weapon->_material] > 0) {
-		int e = (int)weapon->getElementalCategory();
-		drawElementIcon(pal, rx, y, CLIP(e, 0, 5));
-		font->drawString(&_hud, Common::String::format("+%d", Res.ELEMENTAL_DAMAGE[weapon->_material]), rx + 12, y, 88, orange);
-		font->drawString(&_hud, "(element)", rx + 104, y, 50, grey);
-		y += 12;
-	}
-	if (!weapon->isBad() && weapon->_material >= 59) {
-		int bonus = Res.ATTRIBUTE_BONUSES[weapon->_material - 59];
-		font->drawString(&_hud, Common::String::format("%+d %s", bonus, ATTR_NAMES[CLIP((int)weapon->getAttributeCategory(), 0, 6)]), rx, y, 100, cyan);
-		font->drawString(&_hud, "(item)", rx + 104, y, 50, grey);
-		y += 12;
-	}
-	if (_vm->_party->_heroism) {
-		font->drawString(&_hud, Common::String::format("%+d%% hit Heroism", _vm->_party->_heroism), rx, y, 100, green);
-		font->drawString(&_hud, "(spell)", rx + 104, y, 50, grey);
-		y += 12;
-	}
+	mod(Common::String::format("%+d dmg Might", might), "attrib", might >= 0 ? TS_OK : TS_BAD, -1);
+	if (!weapon->isBad() && weapon->_material < 37 && Res.ELEMENTAL_DAMAGE[weapon->_material] > 0)
+		mod(Common::String::format("+%d", Res.ELEMENTAL_DAMAGE[weapon->_material]), "element", TS_OK,
+			CLIP((int)weapon->getElementalCategory(), 0, 5));
+	if (!weapon->isBad() && weapon->_material >= 59)
+		mod(Common::String::format("%+d %s", Res.ATTRIBUTE_BONUSES[weapon->_material - 59],
+			ATTR_NAMES[CLIP((int)weapon->getAttributeCategory(), 0, 6)]), "item", TS_OK, -1);
+	if (_vm->_party->_heroism)
+		mod(Common::String::format("%+d%% hit Heroism", _vm->_party->_heroism), "spell", TS_OK, -1);
 	int mult = _vm->_party->_difficulty == ADVENTURER ? 3 : 1;
-	if (mult > 1) {
-		font->drawString(&_hud, "x3 damage", rx, y, 100, green);
-		font->drawString(&_hud, "(difficulty)", rx + 104, y, 56, grey);
-		y += 12;
-	}
-	y += 6;
-	font->drawString(&_hud, "Per hit total", rx, y, 150, yellow);
-	y += 12;
+	if (mult > 1)
+		mod("x3 damage", "difficulty", TS_OK, -1);
+	y += 2;
 	int lo = MAX(minDmg + flatBonus, 1) * mult, hi = MAX(maxDmg + flatBonus, 1) * mult;
-	font->drawString(&_hud, Common::String::format("%d - %d", lo, hi), rx + 6, y, 150, white);
+	drawText(x, y, "Per hit", TS_HEAD);
+	drawTextRight(b.right - 8, y, Common::String::format("%d - %d", lo, hi), TS_HEAD);
 }
 
-/**
- * Returns the name of the stat altered by a permanent boost mode, or nullptr
- */
 static const char *permanentBoostName(int mode) {
 	static const char *const NAMES[] = { "Might", "Intellect", "Personality", "Endurance",
 		"Speed", "Accuracy", "Luck", "Fire resist", "Electricity resist", "Cold resist",
@@ -995,46 +1368,44 @@ void Screen::startBoostPreview(int mode, int value) {
 		_boostBefore[i] = i < party._activeParty.size() ? permanentValue(party._activeParty[i], mode) : 0;
 }
 
-void Screen::drawBoostPreview(const byte *pal, const Graphics::Font *font) {
+void Screen::drawBoostPreview() {
 	Party &party = *_vm->_party;
-	const byte white = nearestColor(pal, 255, 255, 255);
-	const byte grey = nearestColor(pal, 120, 120, 120);
-	const byte yellow = nearestColor(pal, 255, 220, 60);
-	const byte green = nearestColor(pal, 60, 220, 60);
+	Common::Rect a, b;
+	infoAreas(a, b);
 
-	int x = 4, y = 6;
-	font->drawString(&_hud, "Permanent boost", x, y, GAME_X - 8, yellow);
-	y += 13;
+	int x = a.left + 8, y = a.top + 6;
+	drawText(x, y, "Permanent boost", TS_HEAD);
+	y += 11;
 	if (_boostMode >= 52 && _boostMode <= 57) {
-		drawElementIcon(pal, x, y, _boostMode - 52);
-		font->drawString(&_hud, Common::String::format("Resist %+d", _boostValue), x + 12, y, GAME_X - 20, green);
+		drawElementIcon(x, y - 1, _boostMode - 52);
+		drawText(x + 13, y, Common::String::format("Resist %+d", _boostValue), TS_OK);
 	} else {
-		font->drawString(&_hud, Common::String::format("%s %+d", permanentBoostName(_boostMode), _boostValue), x, y, GAME_X - 8, green);
+		drawText(x, y, Common::String::format("%s %+d", permanentBoostName(_boostMode), _boostValue), TS_OK);
 	}
-	y += 16;
-	font->drawString(&_hud, "Name", x, y, 50, grey);
-	font->drawString(&_hud, "Base", 64, y, 28, grey);
-	font->drawString(&_hud, "Gain", 96, y, 28, grey);
-	font->drawString(&_hud, "New", 128, y, 28, grey);
 	y += 12;
-	_hud.hLine(x, y, GAME_X - 4, grey);
-	y += 4;
+	drawText(x, y, "Yellow = preview", TS_DIM); y += 9;
+	drawText(x, y, "Green = applied", TS_DIM);
 
+	x = b.left + 8;
+	y = b.top + 6;
+	const int cols[3] = { b.left + 90, b.left + 125, b.left + 160 };
+	drawText(x, y, "Name", TS_HEAD);
+	drawText(cols[0], y, "Base", TS_HEAD);
+	drawText(cols[1], y, "Gain", TS_HEAD);
+	drawText(cols[2], y, "New", TS_HEAD);
+	y += 10;
 	for (uint i = 0; i < party._activeParty.size() && i < 6; ++i) {
 		const Character &c = party._activeParty[i];
 		int before = _boostBefore[i];
 		int now = permanentValue(c, _boostMode);
 		bool consumed = now != before;
 		int projected = MIN(before + _boostValue, 255);
-		font->drawString(&_hud, c._name.substr(0, 7), x, y, 58, white);
-		font->drawString(&_hud, Common::String::format("%d", before), 64, y, 28, white);
-		font->drawString(&_hud, Common::String::format("%+d", _boostValue), 96, y, 28, green);
-		font->drawString(&_hud, Common::String::format("%d", consumed ? now : projected), 128, y, 28, consumed ? green : yellow);
-		y += 12;
+		drawText(x, y, fitText(c._name, cols[0] - x - 4), TS_INK);
+		drawText(cols[0], y, Common::String::format("%d", before), TS_INK);
+		drawText(cols[1], y, Common::String::format("%+d", _boostValue), TS_OK);
+		drawText(cols[2], y, Common::String::format("%d", consumed ? now : projected), consumed ? TS_OK : TS_GOLD);
+		y += 10;
 	}
-	y += 8;
-	font->drawString(&_hud, "Yellow = preview,", x, y, GAME_X - 8, grey); y += 11;
-	font->drawString(&_hud, "green = applied", x, y, GAME_X - 8, grey);
 }
 
 

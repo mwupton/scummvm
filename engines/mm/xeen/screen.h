@@ -23,6 +23,8 @@
 #define XEEN_SCREEN_H
 
 #include "common/rect.h"
+#include "common/hashmap.h"
+#include "common/keyboard.h"
 #include "graphics/font.h"
 #include "graphics/screen.h"
 #include "mm/xeen/font.h"
@@ -40,9 +42,25 @@ namespace Xeen {
 #define BACKEND_HEIGHT 360
 #define GAME_X ((BACKEND_WIDTH - SCREEN_WIDTH) / 2)
 #define GAME_Y ((BACKEND_HEIGHT - SCREEN_HEIGHT) / 2)
-// On-screen spell macro buttons (backend coordinates, in the right panel)
-#define MACRO_RECORD_BUTTON Common::Rect(GAME_X + SCREEN_WIDTH + 10, 308, BACKEND_WIDTH - 10, 328)
-#define MACRO_CAST_BUTTON Common::Rect(GAME_X + SCREEN_WIDTH + 10, 332, BACKEND_WIDTH - 10, 352)
+// Unified 16:9 layout (backend coordinates). The 3D view is shown at double
+// size in the middle, the party on the left, the logo/automap and world
+// information on the right, and the action buttons along the bottom
+#define HUD_LEFT_W 112
+#define HUD_VIEW_X HUD_LEFT_W
+#define HUD_VIEW_W 440
+#define HUD_VIEW_H 280
+#define HUD_RIGHT_X (HUD_VIEW_X + HUD_VIEW_W)
+#define HUD_BOTTOM_Y HUD_VIEW_H
+// Where the 2x view image goes, and the game area it comes from
+#define HUD_VIEW_IMG_X (HUD_VIEW_X + 4)
+#define HUD_VIEW_IMG_Y 8
+#define HUD_VIEW_SRC Common::Rect(8, 8, 224, 136)
+// Game dialogs are shown at their original size over the view at this offset
+#define HUD_DIALOG_X (HUD_VIEW_X + 60)
+#define HUD_DIALOG_Y 6
+// Extra action buttons in the bottom bar
+#define HUD_BUTTONS 6
+
 #define PALETTE_COUNT 256
 #define PALETTE_SIZE (256 * 3)
 
@@ -72,10 +90,43 @@ private:
 	 * Information panel rendering in the area surrounding the game screen
 	 */
 	Graphics::ManagedSurface _hud;
+	Graphics::ManagedSurface _hudMask;
+	Graphics::ManagedSurface _frame;
+	Graphics::ManagedSurface _comp;
+	Graphics::ManagedSurface _baseCache;
+	bool _baseCacheValid;
+	bool _layoutActive;
+	Common::Array<Common::Rect> _overlays;
 	uint32 _hudLastUpdate;
 	byte nearestColor(const byte *pal, int r, int g, int b) const;
 	void drawHud();
-	void drawSpellInfo(const byte *pal, const Graphics::Font *font);
+	void composeFrame();
+	bool layoutWanted(bool &fullScreen);
+
+	// Palette-mapped art and text styles for the panels
+	byte _artPal[PALETTE_SIZE];
+	Common::HashMap<uint32, byte> _artColors;
+	byte _ts[8][4];
+	byte _barRed, _barBlue, _barBack, _dark, _gold;
+	void refreshArtPalette();
+	byte artColor(byte r, byte g, byte b);
+	void drawArt(const struct HudArt &art, int x, int y, int sx = 0, int sy = 0, int w = -1, int h = -1);
+	void drawStone(const Common::Rect &r);
+	void drawJewels(const Common::Rect &r);
+	void drawScroll(const Common::Rect &r);
+	void cover(const Common::Rect &r);
+	int textWidth(const Common::String &s, bool reduced = true) const;
+	int drawText(int x, int y, const Common::String &s, int style, bool reduced = true, int maxX = BACKEND_WIDTH);
+	void drawTextRight(int right, int y, const Common::String &s, int style, bool reduced = true);
+	Common::String fitText(const Common::String &s, int width, bool reduced = true) const;
+	void wrapText(const Common::String &s, int width, Common::Array<Common::String> &lines, bool reduced = true) const;
+	void drawBar(const Common::Rect &r, int val, int maxVal, byte col);
+	void drawViewFrame();
+	void drawPartyPanel();
+	void drawInfoPanel();
+	void drawBottomBar();
+	void infoAreas(Common::Rect &a, Common::Rect &b);
+	void drawSpellInfo();
 public:
 	/**
 	 * Details for the spell casting dialog. When _hudSpellCaster is set the side
@@ -84,15 +135,15 @@ public:
 	const Character *_hudSpellCaster;
 	Common::Array<int> _hudSpellIds;
 	int _hudSpellSelected;
-	void drawItemBreakdown(const byte *pal, const Graphics::Font *font);
-	void drawItemCompare(const byte *pal, const Graphics::Font *font);
+	void drawItemBreakdown();
+	void drawItemCompare(const Common::Rect &r);
 	/**
 	 * Draws a 9x9 icon for an element (0 fire, 1 electricity, 2 cold, 3 poison,
 	 * 4 energy, 5 magic, 6 physical)
 	 */
-	void drawElementIcon(const byte *pal, int x, int y, int elem);
+	void drawElementIcon(int x, int y, int elem);
 
-	void drawBoostPreview(const byte *pal, const Graphics::Font *font);
+	void drawBoostPreview();
 public:
 	/**
 	 * Returns a character's permanent value for a permanent boost give/take mode
@@ -127,16 +178,28 @@ public:
 	bool _hudJournalActive;
 	int _hudJournalSel;
 	int _hudJournalTab;
-	void drawJournal(const byte *pal, const Graphics::Font *font);
-	void drawTeleportList(const byte *pal, const Graphics::Font *font);
+	void drawJournal();
+	void drawTeleportList();
 	int _hudItemCategory;
 
-	void drawCharacterBreakdown(const byte *pal, const Graphics::Font *font);
+	void drawCharacterBreakdown();
 	/**
 	 * Character currently shown in the character info dialog, if any.
 	 * When set, the side panels show a breakdown of base/equipment/temporary values
 	 */
 	const Character *_hudCharacter;
+
+	/**
+	 * Converts a backend mouse position to game screen coordinates for the
+	 * current layout
+	 */
+	Common::Point mapMouse(const Common::Point &pt) const;
+
+	/**
+	 * If the position is over one of the extra action buttons, returns the key
+	 * that the button stands for
+	 */
+	bool hudButtonAt(const Common::Point &pt, Common::KeyState &key) const;
 
 	Screen(XeenEngine *vm);
 	~Screen() override {

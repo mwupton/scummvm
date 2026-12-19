@@ -132,6 +132,48 @@ Scripts::Scripts(XeenEngine *vm) : _vm(vm) {
 	_event = nullptr;
 }
 
+void Scripts::previewPermanentBoost() {
+	Map &map = *_vm->_map;
+	Party &party = *_vm->_party;
+
+	// Look through the script at the current position for something that gives
+	// a permanent attribute, resistance or level boost
+	for (uint idx = 0; idx < map._events.size(); ++idx) {
+		MazeEvent &e = map._events[idx];
+		if (e._position != _currentPos || (e._direction != party._mazeDirection && e._direction != DIR_ALL))
+			continue;
+		if (e._opcode != OP_TakeOrGive && e._opcode != OP_TakeOrGive_2 &&
+				e._opcode != OP_TakeOrGive_3 && e._opcode != OP_TakeOrGive_4)
+			continue;
+
+		EventParameters::Iterator params(e._parameters);
+		int modes[3];
+		uint32 vals[3];
+		for (int i = 0; i < 3; ++i) {
+			modes[i] = params.readByte();
+			switch (modes[i]) {
+			case 16: case 34: case 100:
+				vals[i] = params.readUint32LE();
+				break;
+			case 25: case 35: case 101: case 106:
+				vals[i] = params.readUint16LE();
+				break;
+			default:
+				vals[i] = params.readByte();
+				break;
+			}
+		}
+
+		// The granted mode/value is the second pair, or the third for the 3-pair opcode
+		int giveIdx = (e._opcode == OP_TakeOrGive_3) ? 2 : 1;
+		int mode = modes[giveIdx];
+		if ((mode >= 45 && mode <= 57) || mode == 64) {
+			_vm->_screen->startBoostPreview(mode, vals[giveIdx]);
+			return;
+		}
+	}
+}
+
 int Scripts::checkEvents() {
 	Combat &combat = *_vm->_combat;
 	EventsManager &events = *_vm->_events;
@@ -172,6 +214,7 @@ int Scripts::checkEvents() {
 		combat._combatTarget = 1;
 		_nEdamageType = DT_PHYSICAL;
 		_partyWideChoice = -1;
+		previewPermanentBoost();
 
 		while (!_vm->shouldExit() && _lineNum >= 0) {
 			// Stop processing events if there's an attacking monster
@@ -201,6 +244,8 @@ int Scripts::checkEvents() {
 				_lineNum = SCRIPT_ABORT;
 		}
 	} while (!_vm->shouldExit() && _lineNum != SCRIPT_ABORT);
+
+	_vm->_screen->_boostActive = false;
 
 	intf._face1State = intf._face2State = 2;
 	if (_refreshIcons) {

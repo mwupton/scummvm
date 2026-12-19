@@ -122,6 +122,9 @@ public:
 	 */
 	const XeenItem *_hudItemSelected;
 	int _hudItemPage;
+	bool _hudTeleportActive;
+	int _hudTeleportSel;
+	void drawTeleportList(const byte *pal, const Graphics::Font *font);
 	int _hudItemCategory;
 
 	void drawCharacterBreakdown(const byte *pal, const Graphics::Font *font);

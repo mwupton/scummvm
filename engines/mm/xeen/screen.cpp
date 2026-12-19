@@ -41,6 +41,8 @@ Screen::Screen(XeenEngine *vm) : _vm(vm) {
 	_hudItemCharacter = nullptr;
 	_hudItemSelected = nullptr;
 	_hudItemPage = 0;
+	_hudTeleportActive = false;
+	_hudTeleportSel = 0;
 	_hudItemCategory = 0;
 	_hudCharacter = nullptr;
 	_boostActive = false;

@@ -72,8 +72,22 @@ private:
 	uint32 _hudLastUpdate;
 	byte nearestColor(const byte *pal, int r, int g, int b) const;
 	void drawHud();
-	void drawCharacterBreakdown(const byte *pal, const Graphics::Font *font);
+	void drawItemBreakdown(const byte *pal, const Graphics::Font *font);
+	void drawItemCompare(const byte *pal, const Graphics::Font *font);
 public:
+	/**
+	 * Character whose inventory is being shown in the items dialog, if any.
+	 * When set, the side panels show equipped weapon damage and equipment modifiers
+	 */
+	const Character *_hudItemCharacter;
+	/**
+	 * Item currently selected in the items dialog, and its category, so it can be
+	 * compared with whatever is equipped in the same slot
+	 */
+	const XeenItem *_hudItemSelected;
+	int _hudItemCategory;
+
+	void drawCharacterBreakdown(const byte *pal, const Graphics::Font *font);
 	/**
 	 * Character currently shown in the character info dialog, if any.
 	 * When set, the side panels show a breakdown of base/equipment/temporary values

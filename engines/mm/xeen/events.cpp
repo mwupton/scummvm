@@ -88,16 +88,18 @@ void EventsManager::pollEvents() {
 				addEvent(event.kbd);
 			break;
 		case Common::EVENT_MOUSEMOVE:
-			_mousePos = event.mouse;
+			_mousePos = event.mouse - Common::Point(GAME_X, GAME_Y);
 #ifdef USE_TTS
 			_vm->_mouseMoved = true;
 #endif
 			break;
 		case Common::EVENT_LBUTTONDOWN:
+			_mousePos = event.mouse - Common::Point(GAME_X, GAME_Y);
 			_mousePressed = true;
 			addEvent(true, false);
 			return;
 		case Common::EVENT_RBUTTONDOWN:
+			_mousePos = event.mouse - Common::Point(GAME_X, GAME_Y);
 			_mousePressed = true;
 			addEvent(false, true);
 			return;

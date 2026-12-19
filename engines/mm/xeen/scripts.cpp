@@ -115,6 +115,7 @@ bool MirrorEntry::synchronize(Common::SeekableReadStream &s) {
 
 Scripts::Scripts(XeenEngine *vm) : _vm(vm) {
 	_whoWill = 0;
+	_partyWideChoice = -1;
 	_treasureItems = 0;
 	_lineNum = 0;
 	_charIndex = 0;
@@ -170,6 +171,7 @@ int Scripts::checkEvents() {
 		_charIndex = 1;
 		combat._combatTarget = 1;
 		_nEdamageType = DT_PHYSICAL;
+		_partyWideChoice = -1;
 
 		while (!_vm->shouldExit() && _lineNum >= 0) {
 			// Stop processing events if there's an attacking monster
@@ -650,6 +652,16 @@ static bool hasTemporaryBoost(const Character &c, int mode) {
 	}
 }
 
+bool Scripts::wantPartyWide() {
+	// Ask once per script run whether a temporary boost should apply to everyone
+	if (_partyWideChoice == -1) {
+		_partyWideChoice = (_vm->_party->_activeParty.size() > 1 &&
+			Confirm::show(_vm, "Apply this effect to the whole party?")) ? 1 : 0;
+	}
+
+	return _partyWideChoice == 1;
+}
+
 bool Scripts::cmdTakeOrGive(ParamsIterator &params) {
 	Combat &combat = *_vm->_combat;
 	Party &party = *_vm->_party;
@@ -731,7 +743,7 @@ bool Scripts::cmdTakeOrGive(ParamsIterator &params) {
 
 			// Temporary boosts (wells, shrines) apply to the whole party; every
 			// other character must still pass the same check
-			if (isTemporaryBoostMode(mode2)) {
+			if (isTemporaryBoostMode(mode2) && wantPartyWide()) {
 				for (uint idx = 0; idx < party._activeParty.size(); ++idx) {
 					if ((int)idx != _charIndex - 1 && ifProc(mode1, val1, 1, idx))
 						party.giveTake(0, 0, mode2, val2, idx);
@@ -755,7 +767,7 @@ bool Scripts::cmdTakeOrGive(ParamsIterator &params) {
 				ifProc(mode2, val2, 1, _charIndex - 1)) {
 			party.giveTake(0, 0, mode2, val3, _charIndex - 1);
 
-			if (isTemporaryBoostMode(mode2)) {
+			if (isTemporaryBoostMode(mode2) && wantPartyWide()) {
 				for (uint idx = 0; idx < party._activeParty.size(); ++idx) {
 					if ((int)idx != _charIndex - 1 && ifProc(mode1, val1, 1, idx) &&
 							ifProc(mode2, val2, 1, idx))
@@ -779,7 +791,7 @@ bool Scripts::cmdTakeOrGive(ParamsIterator &params) {
 		} else if (ifProc(mode1, val1, 1, _charIndex - 1)) {
 			party.giveTake(0, 0, mode2, val2, _charIndex - 1);
 
-			if (isTemporaryBoostMode(mode2)) {
+			if (isTemporaryBoostMode(mode2) && wantPartyWide()) {
 				for (uint idx = 0; idx < party._activeParty.size(); ++idx) {
 					if ((int)idx != _charIndex - 1 && ifProc(mode1, val1, 1, idx))
 						party.giveTake(0, 0, mode2, val2, idx);
@@ -876,7 +888,7 @@ bool Scripts::cmdTakeOrGive(ParamsIterator &params) {
 
 				// Temporary boosts (wells, shrines) apply to the whole party. Every
 				// other character re-runs the original check and pays their own cost
-				if (isTemporaryBoostMode(mode1) || isTemporaryBoostMode(mode2)) {
+				if ((isTemporaryBoostMode(mode1) || isTemporaryBoostMode(mode2)) && wantPartyWide()) {
 					for (uint idx = 0; idx < party._activeParty.size(); ++idx) {
 						// Characters already carrying this boost are skipped, like the
 						// "already used" check scripts make for the chosen character

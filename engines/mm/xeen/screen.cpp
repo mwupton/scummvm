@@ -35,6 +35,8 @@ namespace Xeen {
 Screen::Screen(XeenEngine *vm) : _vm(vm) {
 	_fadeIn = false;
 	_hudLastUpdate = 0;
+	_hudSpellCaster = nullptr;
+	_hudSpellSelected = -1;
 	_hudItemCharacter = nullptr;
 	_hudItemSelected = nullptr;
 	_hudItemCategory = 0;
@@ -107,6 +109,11 @@ void Screen::drawHud() {
 	const byte dim = nearestColor(pal, 50, 50, 50);
 
 	Party &party = *_vm->_party;
+
+	if (_hudSpellCaster) {
+		drawSpellInfo(pal, font);
+		return;
+	}
 
 	if (_hudItemCharacter) {
 		drawItemBreakdown(pal, font);
@@ -336,6 +343,91 @@ void Screen::drawCharacterBreakdown(const byte *pal, const Graphics::Font *font)
 
 namespace {
 
+enum SpellRange { SR_NONE, SR_SINGLE, SR_GROUP, SR_ALL };
+
+struct SpellDamageInfo {
+	int _spellId;
+	const char *_type;
+	SpellRange _range;
+	int _min, _max;		// Damage per level multiplier range (if _perLevel) or fixed range
+	bool _perLevel;		// Damage is multiplied by the caster's level
+};
+
+#define SD(id, type, range, mn, mx, lvl) { id, type, range, mn, mx, lvl }
+const SpellDamageInfo SPELL_DAMAGE[] = {
+	SD(MS_AcidSpray, "Poison", SR_ALL, 15, 15, false),
+	SD(MS_ColdRay, "Cold", SR_ALL, 2, 4, true),
+	SD(MS_DancingSword, "Physical", SR_GROUP, 6, 14, true),
+	SD(MS_DeadlySwarm, "Physical", SR_GROUP, 40, 40, false),
+	SD(MS_ElementalStorm, "Random elem", SR_ALL, 150, 150, false),
+	SD(MS_EnergyBlast, "Energy", SR_SINGLE, 2, 2, true),
+	SD(MS_FantasticFreeze, "Cold", SR_GROUP, 40, 40, false),
+	SD(MS_FieryFlail, "Fire", SR_SINGLE, 100, 100, false),
+	SD(MS_Fireball, "Fire", SR_GROUP, 3, 7, true),
+	SD(MS_FlyingFist, "Physical", SR_SINGLE, 6, 6, false),
+	SD(MS_FrostBite, "Cold", SR_SINGLE, 35, 35, false),
+	SD(MS_Implosion, "Energy", SR_SINGLE, 1000, 1000, false),
+	SD(MS_Incinerate, "Fire", SR_SINGLE, 250, 250, false),
+	SD(MS_Inferno, "Fire", SR_GROUP, 250, 250, false),
+	SD(MS_LightningBolt, "Electrical", SR_GROUP, 4, 6, true),
+	SD(MS_MegaVolts, "Electrical", SR_GROUP, 150, 150, false),
+	SD(MS_MoonRay, "Energy", SR_ALL, 30, 30, false),
+	SD(MS_PoisonVolley, "Poison", SR_ALL, 10, 10, false),
+	SD(MS_PrismaticLight, "Random elem", SR_ALL, 80, 80, false),
+	SD(MS_Shrapmetal, "Physical", SR_GROUP, 2, 2, true),
+	SD(MS_Sparks, "Electrical", SR_GROUP, 2, 2, true),
+	SD(MS_StarBurst, "Fire", SR_ALL, 500, 500, false),
+	SD(MS_SunRay, "Energy", SR_ALL, 200, 200, false),
+	SD(MS_ToxicCloud, "Poison", SR_GROUP, 10, 10, false),
+	// Non-damaging offensive spells
+	SD(MS_BeastMaster, "Control beasts", SR_GROUP, 0, 0, false),
+	SD(MS_DragonSleep, "Sleep dragons", SR_SINGLE, 0, 0, false),
+	SD(MS_FingerOfDeath, "Instant kill", SR_GROUP, 0, 0, false),
+	SD(MS_GolemStopper, "Stop golems", SR_SINGLE, 0, 0, false),
+	SD(MS_HolyWord, "Holy (undead)", SR_GROUP, 0, 0, false),
+	SD(MS_Hynotize, "Hypnotize", SR_GROUP, 0, 0, false),
+	SD(MS_InsectSpray, "Insects", SR_GROUP, 0, 0, false),
+	SD(MS_MagicArrow, "Magic", SR_SINGLE, 0, 0, false),
+	SD(MS_MassDistortion, "Halve HP", SR_GROUP, 0, 0, false),
+	SD(MS_Pain, "Pain", SR_GROUP, 0, 0, false),
+	SD(MS_Sleep, "Sleep", SR_GROUP, 0, 0, false),
+	SD(MS_TurnUndead, "Turn undead", SR_GROUP, 0, 0, false)
+};
+#undef SD
+
+const SpellDamageInfo *findSpellDamage(int spellId) {
+	for (uint i = 0; i < ARRAYSIZE(SPELL_DAMAGE); ++i)
+		if (SPELL_DAMAGE[i]._spellId == spellId)
+			return &SPELL_DAMAGE[i];
+	return nullptr;
+}
+
+const char *rangeName(SpellRange r) {
+	switch (r) {
+	case SR_SINGLE: return "Single target";
+	case SR_GROUP: return "Monster group";
+	case SR_ALL: return "All monsters";
+	default: return "-";
+	}
+}
+
+const char *rangeShort(SpellRange r) {
+	switch (r) {
+	case SR_SINGLE: return "One";
+	case SR_GROUP: return "Grp";
+	case SR_ALL: return "All";
+	default: return "-";
+	}
+}
+
+Common::String damageText(const SpellDamageInfo &d, int level) {
+	if (d._max == 0)
+		return "effect";
+	int lo = d._perLevel ? d._min * level : d._min;
+	int hi = d._perLevel ? d._max * level : d._max;
+	return lo == hi ? Common::String::format("%d", lo) : Common::String::format("%d-%d", lo, hi);
+}
+
 struct ItemStats {
 	int _avgDmgTenths = 0;		// Average physical damage per hit, in tenths
 	int _hit = 0;				// Hit chance bonus (%)
@@ -386,6 +478,65 @@ ItemStats getItemStats(const XeenItem &item, int category, const Character &c) {
 }
 
 } // End of anonymous namespace
+
+void Screen::drawSpellInfo(const byte *pal, const Graphics::Font *font) {
+	const Character &c = *_hudSpellCaster;
+	Spells &spells = *_vm->_spells;
+	const byte white = nearestColor(pal, 255, 255, 255);
+	const byte grey = nearestColor(pal, 120, 120, 120);
+	const byte yellow = nearestColor(pal, 255, 220, 60);
+	const byte orange = nearestColor(pal, 255, 150, 40);
+	const byte green = nearestColor(pal, 60, 220, 60);
+	const int level = c.getCurrentLevel();
+
+	// Left panel: all damaging/offensive spells the character can cast
+	int x = 4, y = 6;
+	font->drawString(&_hud, Common::String::format("Attack spells (Lv %d)", level), x, y, GAME_X - 8, yellow);
+	y += 14;
+	for (uint i = 0; i < _hudSpellIds.size() && y < BACKEND_HEIGHT - 12; ++i) {
+		const SpellDamageInfo *d = findSpellDamage(_hudSpellIds[i]);
+		if (!d)
+			continue;
+		bool sel = (int)i == _hudSpellSelected;
+		Common::String name = spells._spellNames[_hudSpellIds[i]].substr(0, 12);
+		font->drawString(&_hud, name, x, y, 90, sel ? yellow : white);
+		font->drawString(&_hud, Common::String::format("%s %s", rangeShort(d->_range), damageText(*d, level).c_str()),
+			x + 92, y, GAME_X - x - 94, sel ? yellow : orange);
+		y += 11;
+	}
+
+	// Right panel: details of the selected spell
+	const int rx = GAME_X + SCREEN_WIDTH + 4;
+	y = 6;
+	font->drawString(&_hud, "Spell details", rx, y, 150, yellow);
+	y += 14;
+	if (_hudSpellSelected < 0 || _hudSpellSelected >= (int)_hudSpellIds.size()) {
+		font->drawString(&_hud, "Select a spell (1-0)", rx, y, 156, grey);
+		return;
+	}
+	int spellId = _hudSpellIds[_hudSpellSelected];
+	font->drawString(&_hud, spells._spellNames[spellId].substr(0, 22), rx, y, 156, white);
+	y += 14;
+	font->drawString(&_hud, Common::String::format("SP cost: %d", spells.calcSpellPoints(spellId, c.getSpellsExpenseFactor())), rx, y, 156, grey);
+	y += 12;
+	const SpellDamageInfo *d = findSpellDamage(spellId);
+	if (!d) {
+		font->drawString(&_hud, "Utility spell", rx, y, 156, green);
+		return;
+	}
+	font->drawString(&_hud, Common::String::format("Type:  %s", d->_type), rx, y, 156, orange);
+	y += 12;
+	font->drawString(&_hud, Common::String::format("Range: %s", rangeName(d->_range)), rx, y, 156, white);
+	y += 12;
+	if (d->_max) {
+		font->drawString(&_hud, Common::String::format("Damage: %s", damageText(*d, level).c_str()), rx, y, 156, yellow);
+		y += 12;
+		if (d->_perLevel)
+			font->drawString(&_hud, Common::String::format("(%d-%d x level %d)", d->_min, d->_max, level), rx, y, 156, grey);
+		else
+			font->drawString(&_hud, "(fixed, not level based)", rx, y, 156, grey);
+	}
+}
 
 void Screen::drawItemCompare(const byte *pal, const Graphics::Font *font) {
 	const Character &c = *_hudItemCharacter;

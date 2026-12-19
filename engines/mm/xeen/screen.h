@@ -121,6 +121,7 @@ public:
 	 * compared with whatever is equipped in the same slot
 	 */
 	const XeenItem *_hudItemSelected;
+	int _hudItemPage;
 	int _hudItemCategory;
 
 	void drawCharacterBreakdown(const byte *pal, const Graphics::Font *font);

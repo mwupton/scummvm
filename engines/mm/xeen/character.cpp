@@ -557,7 +557,7 @@ int Character::itemScan(int itemId) const {
 	int result = 0;
 
 	// Weapons
-	for (int idx = 0; idx < INV_ITEMS_TOTAL; ++idx) {
+	for (int idx = 0; idx < CHAR_ITEMS_TOTAL; ++idx) {
 		const XeenItem &item = _weapons[idx];
 
 		if (item._frame && !item.isBad() && itemId < 11
@@ -573,7 +573,7 @@ int Character::itemScan(int itemId) const {
 	}
 
 	// Armor
-	for (int idx = 0; idx < INV_ITEMS_TOTAL; ++idx) {
+	for (int idx = 0; idx < CHAR_ITEMS_TOTAL; ++idx) {
 		const XeenItem &item = _armor[idx];
 
 		if (item._frame && !item.isBad()) {
@@ -604,7 +604,7 @@ int Character::itemScan(int itemId) const {
 	}
 
 	// Accessories
-	for (int idx = 0; idx < INV_ITEMS_TOTAL; ++idx) {
+	for (int idx = 0; idx < CHAR_ITEMS_TOTAL; ++idx) {
 		const XeenItem &item = _accessories[idx];
 
 		if (item._frame && !item.isBad()) {
@@ -974,7 +974,7 @@ int Character::getNumAwards() const {
 
 ItemCategory Character::makeItem(int itemLevel, int itemIndex, int reason) {
 	assert(1 <= itemLevel && itemLevel <= 7);
-	assert(0 <= itemIndex && itemIndex < INV_ITEMS_TOTAL);
+	assert(0 <= itemIndex && itemIndex < CHAR_ITEMS_TOTAL);
 
 	XeenEngine *vm = Party::_vm;
 	int itemOffset = vm->getGameID() == GType_Swords ? 6 : 0;
@@ -1288,7 +1288,7 @@ void Character::subtractHitPoints(int amount) {
 
 		if (breakFlag) {
 			// Break any equipped armor the character has
-			for (int idx = 0; idx < INV_ITEMS_TOTAL; ++idx) {
+			for (int idx = 0; idx < CHAR_ITEMS_TOTAL; ++idx) {
 				XeenItem &item = _armor[idx];
 				if (item._id && item._frame)
 					item._state._broken = true;
@@ -1298,7 +1298,7 @@ void Character::subtractHitPoints(int amount) {
 }
 
 bool Character::hasSlayerSword() const {
-	for (uint idx = 0; idx < INV_ITEMS_TOTAL; ++idx) {
+	for (uint idx = 0; idx < CHAR_ITEMS_TOTAL; ++idx) {
 		if (_weapons[idx]._id == XEEN_SLAYER_SWORD)
 			// Character has Xeen Slayer sword
 			return true;
@@ -1308,7 +1308,7 @@ bool Character::hasSlayerSword() const {
 }
 
 bool Character::hasMissileWeapon() const {
-	for (uint idx = 0; idx < INV_ITEMS_TOTAL; ++idx) {
+	for (uint idx = 0; idx < CHAR_ITEMS_TOTAL; ++idx) {
 		if (_weapons[idx]._frame == 4) {
 			return !isDisabledOrDead();
 		}

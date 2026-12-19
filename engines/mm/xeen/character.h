@@ -34,6 +34,8 @@ namespace MM {
 namespace Xeen {
 
 #define INV_ITEMS_TOTAL 9
+#define INV_PAGES 2
+#define CHAR_ITEMS_TOTAL (INV_ITEMS_TOTAL * INV_PAGES)
 #define SPELLS_PER_CLASS 39
 #define AWARDS_TOTAL 88
 #define WARZONE_AWARD 9

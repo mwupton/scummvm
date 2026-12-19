@@ -200,6 +200,24 @@ void BlacksmithWares::synchronize(Common::Serializer &s, int ccNum) {
 				(*this)[cat][ccNum][slot][idx].synchronize(s);
 }
 
+void Roster::synchronizeExtraItems(Common::Serializer &s) {
+	for (uint i = 0; i < TOTAL_CHARACTERS; ++i) {
+		Character &c = (*this)[i];
+		for (ItemCategory cat = CATEGORY_WEAPON; cat <= CATEGORY_MISC; cat = (ItemCategory)((int)cat + 1))
+			for (int idx = INV_ITEMS_TOTAL; idx < CHAR_ITEMS_TOTAL; ++idx)
+				c._items[cat][idx].synchronize(s);
+	}
+}
+
+void Roster::clearExtraItems() {
+	for (uint i = 0; i < TOTAL_CHARACTERS; ++i) {
+		Character &c = (*this)[i];
+		for (ItemCategory cat = CATEGORY_WEAPON; cat <= CATEGORY_MISC; cat = (ItemCategory)((int)cat + 1))
+			for (int idx = INV_ITEMS_TOTAL; idx < CHAR_ITEMS_TOTAL; ++idx)
+				c._items[cat][idx].clear();
+	}
+}
+
 /*------------------------------------------------------------------------*/
 
 XeenEngine *Party::_vm;
@@ -776,7 +794,7 @@ void Party::giveTreasure() {
 			if (arePacksFull()) {
 				if (_treasure._weapons[itemNum]._id >= XEEN_SLAYER_SWORD) {
 					// Xeen Slayer Sword, so clear a slot for it
-					_activeParty[0]._weapons[INV_ITEMS_TOTAL - 1].clear();
+					_activeParty[0]._weapons[CHAR_ITEMS_TOTAL - 1].clear();
 				} else {
 					// Otherwise, clear all the remaining treasure items,
 					// since all the party's packs are full
@@ -854,10 +872,10 @@ bool Party::arePacksFull() const {
 	uint total = 0;
 	for (uint idx = 0; idx < _activeParty.size(); ++idx) {
 		const Character &c = _activeParty[idx];
-		total += (c._weapons[INV_ITEMS_TOTAL - 1].empty() ? 0 : 1)
-			+ (c._armor[INV_ITEMS_TOTAL - 1].empty() ? 0 : 1)
-			+ (c._accessories[INV_ITEMS_TOTAL - 1].empty() ? 0 : 1)
-			+ (c._misc[INV_ITEMS_TOTAL - 1].empty() ? 0 : 1);
+		total += (c._weapons[CHAR_ITEMS_TOTAL - 1].empty() ? 0 : 1)
+			+ (c._armor[CHAR_ITEMS_TOTAL - 1].empty() ? 0 : 1)
+			+ (c._accessories[CHAR_ITEMS_TOTAL - 1].empty() ? 0 : 1)
+			+ (c._misc[CHAR_ITEMS_TOTAL - 1].empty() ? 0 : 1);
 	}
 
 	return total == (_activeParty.size() * NUM_ITEM_CATEGORIES);
@@ -880,7 +898,7 @@ void Party::giveTreasureToCharacter(Character &c, ItemCategory category, int ite
 
 	if (treasureItem._id < 82) {
 		// Copy item into the character's inventory
-		c._items[category][INV_ITEMS_TOTAL - 1] = treasureItem;
+		c._items[category][CHAR_ITEMS_TOTAL - 1] = treasureItem;
 	}
 
 	w.writeString(Res.GIVE_TREASURE_FORMATTING);

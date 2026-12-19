@@ -182,6 +182,37 @@ public:
 	 * character and party
 	 */
 	void addSpellCost(Character &c, int spellId);
+
+	/**
+	 * Spell macro: an ordered list of (caster, spell) pairs that can be cast with a
+	 * single key. It is recorded by casting spells normally while recording is on, and
+	 * is stored in the game's configuration so it persists between sessions.
+	 */
+	struct MacroStep {
+		int _caster;		// Index in the active party
+		int _spellId;
+		MacroStep(int caster = 0, int spellId = 0) : _caster(caster), _spellId(spellId) {}
+	};
+	Common::Array<MacroStep> _macro;
+	bool _macroRecording;
+
+	void loadMacro();
+	void saveMacro();
+
+	/**
+	 * Starts or stops recording the macro. Starting clears the existing macro
+	 */
+	void toggleMacroRecording();
+
+	/**
+	 * Called after a spell is successfully cast, to record it if recording
+	 */
+	void recordCast(Character *c, int spellId);
+
+	/**
+	 * Casts the macro's spells in order. Warns first if not all of them can be cast
+	 */
+	void runMacro();
 };
 
 } // End of namespace Xeen

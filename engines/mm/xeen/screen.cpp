@@ -35,6 +35,7 @@ namespace Xeen {
 Screen::Screen(XeenEngine *vm) : _vm(vm) {
 	_fadeIn = false;
 	_hudLastUpdate = 0;
+	_hudCharacter = nullptr;
 	create(SCREEN_WIDTH, SCREEN_HEIGHT);
 	_hud.create(BACKEND_WIDTH, BACKEND_HEIGHT);
 	Common::fill(&_tempPalette[0], &_tempPalette[PALETTE_SIZE], 0);
@@ -104,6 +105,11 @@ void Screen::drawHud() {
 
 	Party &party = *_vm->_party;
 
+	if (_hudCharacter && _vm->_mode == MODE_CHARACTER_INFO) {
+		drawCharacterBreakdown(pal, font);
+		return;
+	}
+
 	// Left panel: party vitals, one block per party member
 	const int blockH = BACKEND_HEIGHT / 6;
 	for (uint i = 0; i < party._activeParty.size() && i < 6; ++i) {
@@ -167,6 +173,105 @@ void Screen::drawHud() {
 	}
 	if (!any)
 		font->drawString(&_hud, "None", rx, y, 140, grey);
+}
+
+void Screen::drawCharacterBreakdown(const byte *pal, const Graphics::Font *font) {
+	const Character &c = *_hudCharacter;
+	const byte white = nearestColor(pal, 255, 255, 255);
+	const byte grey = nearestColor(pal, 120, 120, 120);
+	const byte green = nearestColor(pal, 60, 220, 60);
+	const byte red = nearestColor(pal, 220, 40, 40);
+	const byte yellow = nearestColor(pal, 255, 220, 60);
+	const byte cyan = nearestColor(pal, 80, 220, 230);
+
+	// Left panel: attributes. Columns are base, equipment, temporary and total
+	int x = 4, y = 6;
+	font->drawString(&_hud, c._name.substr(0, 18), x, y, GAME_X - 8, yellow);
+	y += 14;
+	font->drawString(&_hud, "Attribute", x, y, 60, grey);
+	font->drawString(&_hud, "Base", 62, y, 26, white);
+	font->drawString(&_hud, "Item", 90, y, 26, cyan);
+	font->drawString(&_hud, "Temp", 118, y, 26, green);
+	font->drawString(&_hud, "Tot", 146, y, 14, yellow);
+	y += 12;
+	_hud.hLine(x, y, GAME_X - 4, grey);
+	y += 4;
+
+	static const char *const ATTR_NAMES[7] = { "Might", "Intellect", "Personality",
+		"Endurance", "Speed", "Accuracy", "Luck" };
+	for (int a = 0; a < 7; ++a) {
+		Attribute attr = (Attribute)a;
+		int base = c.getStat(attr, true);
+		int total = c.getStat(attr);
+		int item = c.itemScan(a);
+		int temp = total - base;
+		// itemScan is already included in the base-only value, so split it out
+		base -= item;
+		const AttributePair *ap = nullptr;
+		switch (a) {
+		case MIGHT: ap = &c._might; break;
+		case INTELLECT: ap = &c._intellect; break;
+		case PERSONALITY: ap = &c._personality; break;
+		case ENDURANCE: ap = &c._endurance; break;
+		case SPEED: ap = &c._speed; break;
+		case ACCURACY: ap = &c._accuracy; break;
+		case LUCK: ap = &c._luck; break;
+		}
+		(void)ap;
+		font->drawString(&_hud, ATTR_NAMES[a], x, y, 60, white);
+		font->drawString(&_hud, Common::String::format("%d", base), 62, y, 26, white);
+		font->drawString(&_hud, item ? Common::String::format("%+d", item) : Common::String("-"), 90, y, 26, item ? (item > 0 ? cyan : red) : grey);
+		font->drawString(&_hud, temp ? Common::String::format("%+d", temp) : Common::String("-"), 118, y, 26, temp ? (temp > 0 ? green : red) : grey);
+		font->drawString(&_hud, Common::String::format("%d", total), 146, y, 14, yellow);
+		y += 12;
+	}
+	y += 6;
+	int acBase = c.getArmorClass(true), acTot = c.getArmorClass();
+	font->drawString(&_hud, "Armor Class", x, y, 60, white);
+	font->drawString(&_hud, Common::String::format("%d", acBase - c.itemScan(9)), 62, y, 26, white);
+	font->drawString(&_hud, Common::String::format("%+d", c.itemScan(9)), 90, y, 26, cyan);
+	font->drawString(&_hud, Common::String::format("%+d", acTot - acBase), 118, y, 26, green);
+	font->drawString(&_hud, Common::String::format("%d", acTot), 146, y, 14, yellow);
+	y += 12;
+	font->drawString(&_hud, "Level", x, y, 60, white);
+	font->drawString(&_hud, Common::String::format("%d", c._level._permanent), 62, y, 26, white);
+	font->drawString(&_hud, "-", 90, y, 26, grey);
+	font->drawString(&_hud, c._level._temporary ? Common::String::format("%+d", c._level._temporary) : Common::String("-"), 118, y, 26, green);
+	font->drawString(&_hud, Common::String::format("%d", c.getCurrentLevel()), 146, y, 14, yellow);
+
+	// Right panel: resistances
+	const int rx = GAME_X + SCREEN_WIDTH + 4;
+	y = 6;
+	font->drawString(&_hud, "Resistances", rx, y, 150, yellow);
+	y += 14;
+	font->drawString(&_hud, "Type", rx, y, 40, grey);
+	font->drawString(&_hud, "Base", rx + 44, y, 26, white);
+	font->drawString(&_hud, "Item", rx + 74, y, 26, cyan);
+	font->drawString(&_hud, "Temp", rx + 104, y, 26, green);
+	font->drawString(&_hud, "Tot", rx + 134, y, 22, yellow);
+	y += 12;
+	_hud.hLine(rx, y, BACKEND_WIDTH - 4, grey);
+	y += 4;
+	struct ResistRow { const char *name; const AttributePair *ap; int itemId; };
+	const ResistRow rows[] = {
+		{ "Fire", &c._fireResistance, 11 }, { "Elec", &c._electricityResistance, 12 },
+		{ "Cold", &c._coldResistance, 13 }, { "Poison", &c._poisonResistance, 14 },
+		{ "Energy", &c._energyResistance, 15 }, { "Magic", &c._magicResistance, 16 }
+	};
+	for (const ResistRow &r : rows) {
+		int item = c.itemScan(r.itemId);
+		int base = r.ap->_permanent, temp = r.ap->_temporary;
+		font->drawString(&_hud, r.name, rx, y, 44, white);
+		font->drawString(&_hud, Common::String::format("%d", base), rx + 44, y, 26, white);
+		font->drawString(&_hud, item ? Common::String::format("%+d", item) : Common::String("-"), rx + 74, y, 26, item ? cyan : grey);
+		font->drawString(&_hud, temp ? Common::String::format("%+d", temp) : Common::String("-"), rx + 104, y, 26, temp ? green : grey);
+		font->drawString(&_hud, Common::String::format("%d", base + item + temp), rx + 134, y, 22, yellow);
+		y += 12;
+	}
+	y += 8;
+	font->drawString(&_hud, "Base = natural + age", rx, y, 156, grey); y += 12;
+	font->drawString(&_hud, "Item = equipment bonus", rx, y, 156, cyan); y += 12;
+	font->drawString(&_hud, "Temp = spells, wells, etc.", rx, y, 156, green); y += 12;
 }
 
 void Screen::loadPalette(const Common::Path &name) {

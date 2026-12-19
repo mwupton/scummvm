@@ -23,9 +23,11 @@
 #define XEEN_SCREEN_H
 
 #include "common/rect.h"
+#include "graphics/font.h"
 #include "graphics/screen.h"
 #include "mm/xeen/font.h"
 #include "mm/xeen/sprites.h"
+#include "mm/xeen/character.h"
 
 namespace MM {
 namespace Xeen {
@@ -70,7 +72,14 @@ private:
 	uint32 _hudLastUpdate;
 	byte nearestColor(const byte *pal, int r, int g, int b) const;
 	void drawHud();
+	void drawCharacterBreakdown(const byte *pal, const Graphics::Font *font);
 public:
+	/**
+	 * Character currently shown in the character info dialog, if any.
+	 * When set, the side panels show a breakdown of base/equipment/temporary values
+	 */
+	const Character *_hudCharacter;
+
 	Screen(XeenEngine *vm);
 	~Screen() override {
 	}

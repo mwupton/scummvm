@@ -28,6 +28,7 @@
 #include "graphics/font.h"
 #include "graphics/fontman.h"
 #include "mm/xeen/xeen.h"
+#include "mm/xeen/spells.h"
 
 namespace MM {
 namespace Xeen {
@@ -249,6 +250,19 @@ void Screen::drawHud() {
 		}
 		y += 4;
 	}
+
+	// Spell macro buttons
+	Spells &spells = *_vm->_spells;
+	const Common::Rect rec = MACRO_RECORD_BUTTON, cast = MACRO_CAST_BUTTON;
+	const byte recCol = spells._macroRecording ? red : dim;
+	_hud.fillRect(rec, recCol);
+	_hud.frameRect(rec, grey);
+	font->drawString(&_hud, spells._macroRecording ? "Stop recording (Shift+Z)" : "Record macro (Shift+Z)",
+		rec.left + 4, rec.top + 4, rec.width() - 8, white);
+	_hud.fillRect(cast, dim);
+	_hud.frameRect(cast, grey);
+	font->drawString(&_hud, Common::String::format("Cast macro (Z) [%d]", (int)spells._macro.size()),
+		cast.left + 4, cast.top + 4, cast.width() - 8, spells._macro.empty() ? grey : white);
 }
 
 void Screen::drawCharacterBreakdown(const byte *pal, const Graphics::Font *font) {

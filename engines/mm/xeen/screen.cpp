@@ -678,7 +678,7 @@ void Screen::drawBoostPreview(const byte *pal, const Graphics::Font *font) {
 		y += 12;
 	}
 	y += 8;
-	font->drawString(&_hud, "New in white = preview,", x, y, GAME_X - 8, grey); y += 11;
+	font->drawString(&_hud, "Yellow = preview,", x, y, GAME_X - 8, grey); y += 11;
 	font->drawString(&_hud, "green = applied", x, y, GAME_X - 8, grey);
 }
 

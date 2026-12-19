@@ -325,6 +325,7 @@ void XeenEngine::gameLoop() {
 			_interface->drawParty(true);
 		}
 
+		_party->noteVisitedPlace();
 		_map->cellFlagLookup(_party->_mazePosition);
 		if (_map->_currentIsEvent) {
 			_gameMode = (GameMode)_scripts->checkEvents();

@@ -32,6 +32,7 @@
 #include "mm/xeen/dialogs/dialogs_quests.h"
 #include "mm/xeen/dialogs/dialogs_quick_ref.h"
 #include "mm/xeen/dialogs/dialogs_spells.h"
+#include "mm/xeen/dialogs/dialogs_teleport.h"
 #include "mm/xeen/resources.h"
 #include "mm/xeen/xeen.h"
 
@@ -697,6 +698,14 @@ void Interface::perform() {
 		chargeStep();
 		doStepCode();
 		drawParty(true);
+		break;
+
+	case Common::KEYCODE_t:
+		// Show the list of places visited, and travel to one
+		if (_vm->_mode == MODE_INTERACTIVE && TeleportDialog::show(_vm)) {
+			draw3d(true);
+			drawParty(true);
+		}
 		break;
 
 	case Common::KEYCODE_F7:

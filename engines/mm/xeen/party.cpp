@@ -349,6 +349,43 @@ void Party::synchronize(Common::Serializer &s) {
 	_dead = false;
 }
 
+void Party::noteVisitedPlace() {
+	Map &map = *_vm->_map;
+	if (_mazeId <= 0 || _dead)
+		return;
+
+	int ccNum = map._loadCcNum;
+	for (uint i = 0; i < _visitedPlaces.size(); ++i)
+		if (_visitedPlaces[i]._mazeId == _mazeId && _visitedPlaces[i]._ccNum == ccNum)
+			return;
+
+	VisitedPlace place;
+	place._ccNum = ccNum;
+	place._mazeId = _mazeId;
+	place._pos = _mazePosition;
+	place._direction = (int)_mazeDirection;
+	place._name = Map::getMazeName(_mazeId, ccNum);
+	place._name.trim();
+	_visitedPlaces.push_back(place);
+}
+
+void Party::synchronizeVisitedPlaces(Common::Serializer &s) {
+	uint32 count = _visitedPlaces.size();
+	s.syncAsUint32LE(count);
+	if (s.isLoading())
+		_visitedPlaces.resize(MIN<uint32>(count, 1000));
+
+	for (uint i = 0; i < _visitedPlaces.size(); ++i) {
+		VisitedPlace &p = _visitedPlaces[i];
+		s.syncAsByte(p._ccNum);
+		s.syncAsUint16LE(p._mazeId);
+		s.syncAsSint16LE(p._pos.x);
+		s.syncAsSint16LE(p._pos.y);
+		s.syncAsByte(p._direction);
+		s.syncString(p._name);
+	}
+}
+
 void Party::loadActiveParty() {
 	// No implementation needed
 }

@@ -615,6 +615,41 @@ bool Scripts::cmdMoveObj(ParamsIterator &params) {
 	return true;
 }
 
+/**
+ * Returns true if the given give/take mode alters a character's temporary
+ * attributes, level, age, AC or resistances (wells, shrines, etc.)
+ */
+static bool isTemporaryBoostMode(int mode) {
+	return mode == 10 || mode == 11 || mode == 12 || (mode >= 37 && mode <= 43) ||
+		(mode >= 58 && mode <= 63);
+}
+
+/**
+ * Returns true if the character already has a non-zero temporary boost of the given kind.
+ * Used so wells and shrines don't stack on party members who already benefit
+ */
+static bool hasTemporaryBoost(const Character &c, int mode) {
+	switch (mode) {
+	case 10: return c._ACTemp != 0;
+	case 11: return c._level._temporary != 0;
+	case 12: return c._tempAge != 0;
+	case 37: return c._might._temporary != 0;
+	case 38: return c._intellect._temporary != 0;
+	case 39: return c._personality._temporary != 0;
+	case 40: return c._endurance._temporary != 0;
+	case 41: return c._speed._temporary != 0;
+	case 42: return c._accuracy._temporary != 0;
+	case 43: return c._luck._temporary != 0;
+	case 58: return c._fireResistance._temporary != 0;
+	case 59: return c._electricityResistance._temporary != 0;
+	case 60: return c._coldResistance._temporary != 0;
+	case 61: return c._poisonResistance._temporary != 0;
+	case 62: return c._energyResistance._temporary != 0;
+	case 63: return c._magicResistance._temporary != 0;
+	default: return false;
+	}
+}
+
 bool Scripts::cmdTakeOrGive(ParamsIterator &params) {
 	Combat &combat = *_vm->_combat;
 	Party &party = *_vm->_party;
@@ -676,7 +711,6 @@ bool Scripts::cmdTakeOrGive(ParamsIterator &params) {
 		val3 = params.readByte();
 		break;
 	}
-
 	if (mode2 == 67)
 		windows.closeAll();
 
@@ -694,6 +728,15 @@ bool Scripts::cmdTakeOrGive(ParamsIterator &params) {
 			}
 		} else if (ifProc(mode1, val1, _event->_opcode == OP_TakeOrGive_4 ? 2 : 1, _charIndex - 1)) {
 			party.giveTake(0, 0, mode2, val2, _charIndex - 1);
+
+			// Temporary boosts (wells, shrines) apply to the whole party; every
+			// other character must still pass the same check
+			if (isTemporaryBoostMode(mode2)) {
+				for (uint idx = 0; idx < party._activeParty.size(); ++idx) {
+					if ((int)idx != _charIndex - 1 && ifProc(mode1, val1, 1, idx))
+						party.giveTake(0, 0, mode2, val2, idx);
+				}
+			}
 		}
 		break;
 
@@ -711,6 +754,14 @@ bool Scripts::cmdTakeOrGive(ParamsIterator &params) {
 		} else if (ifProc(mode1, val1, 1, _charIndex - 1) &&
 				ifProc(mode2, val2, 1, _charIndex - 1)) {
 			party.giveTake(0, 0, mode2, val3, _charIndex - 1);
+
+			if (isTemporaryBoostMode(mode2)) {
+				for (uint idx = 0; idx < party._activeParty.size(); ++idx) {
+					if ((int)idx != _charIndex - 1 && ifProc(mode1, val1, 1, idx) &&
+							ifProc(mode2, val2, 1, idx))
+						party.giveTake(0, 0, mode2, val3, idx);
+				}
+			}
 		}
 		break;
 
@@ -727,6 +778,13 @@ bool Scripts::cmdTakeOrGive(ParamsIterator &params) {
 			}
 		} else if (ifProc(mode1, val1, 1, _charIndex - 1)) {
 			party.giveTake(0, 0, mode2, val2, _charIndex - 1);
+
+			if (isTemporaryBoostMode(mode2)) {
+				for (uint idx = 0; idx < party._activeParty.size(); ++idx) {
+					if ((int)idx != _charIndex - 1 && ifProc(mode1, val1, 1, idx))
+						party.giveTake(0, 0, mode2, val2, idx);
+				}
+			}
 		}
 		break;
 
@@ -815,6 +873,17 @@ bool Scripts::cmdTakeOrGive(ParamsIterator &params) {
 			if (!party.giveTake(mode1, val1, mode2, val2, _charIndex - 1)) {
 				if (mode2 == 79)
 					windows.closeAll();
+
+				// Temporary boosts (wells, shrines) apply to the whole party. Every
+				// other character re-runs the original check and pays their own cost
+				if (isTemporaryBoostMode(mode1) || isTemporaryBoostMode(mode2)) {
+					for (uint idx = 0; idx < party._activeParty.size(); ++idx) {
+						// Characters already carrying this boost are skipped, like the
+						// "already used" check scripts make for the chosen character
+						if ((int)idx != _charIndex - 1 && !hasTemporaryBoost(party._activeParty[idx], mode2))
+							party.giveTake(mode1, val1, mode2, val2, idx);
+					}
+				}
 			} else {
 				return cmdExit(params);
 			}

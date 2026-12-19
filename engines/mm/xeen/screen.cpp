@@ -39,6 +39,10 @@ Screen::Screen(XeenEngine *vm) : _vm(vm) {
 	_hudItemSelected = nullptr;
 	_hudItemCategory = 0;
 	_hudCharacter = nullptr;
+	_boostActive = false;
+	_boostMode = 0;
+	_boostValue = 0;
+	Common::fill(&_boostBefore[0], &_boostBefore[6], 0);
 	create(SCREEN_WIDTH, SCREEN_HEIGHT);
 	_hud.create(BACKEND_WIDTH, BACKEND_HEIGHT);
 	Common::fill(&_tempPalette[0], &_tempPalette[PALETTE_SIZE], 0);
@@ -107,6 +111,11 @@ void Screen::drawHud() {
 	const byte dim = nearestColor(pal, 50, 50, 50);
 
 	Party &party = *_vm->_party;
+
+	if (_boostActive) {
+		drawBoostPreview(pal, font);
+		return;
+	}
 
 	if (_hudItemCharacter) {
 		drawItemBreakdown(pal, font);
@@ -592,6 +601,87 @@ void Screen::drawItemBreakdown(const byte *pal, const Graphics::Font *font) {
 	int lo = MAX(minDmg + flatBonus, 1) * mult, hi = MAX(maxDmg + flatBonus, 1) * mult;
 	font->drawString(&_hud, Common::String::format("%d - %d", lo, hi), rx + 6, y, 150, white);
 }
+
+/**
+ * Returns the name of the stat altered by a permanent boost mode, or nullptr
+ */
+static const char *permanentBoostName(int mode) {
+	static const char *const NAMES[] = { "Might", "Intellect", "Personality", "Endurance",
+		"Speed", "Accuracy", "Luck", "Fire resist", "Electricity resist", "Cold resist",
+		"Poison resist", "Energy resist", "Magic resist" };
+	if (mode >= 45 && mode <= 57)
+		return NAMES[mode - 45];
+	if (mode == 64)
+		return "Level";
+	return nullptr;
+}
+
+int Screen::permanentValue(const Character &c, int mode) {
+	switch (mode) {
+	case 45: return c._might._permanent;
+	case 46: return c._intellect._permanent;
+	case 47: return c._personality._permanent;
+	case 48: return c._endurance._permanent;
+	case 49: return c._speed._permanent;
+	case 50: return c._accuracy._permanent;
+	case 51: return c._luck._permanent;
+	case 52: return c._fireResistance._permanent;
+	case 53: return c._electricityResistance._permanent;
+	case 54: return c._coldResistance._permanent;
+	case 55: return c._poisonResistance._permanent;
+	case 56: return c._energyResistance._permanent;
+	case 57: return c._magicResistance._permanent;
+	case 64: return c._level._permanent;
+	default: return 0;
+	}
+}
+
+void Screen::startBoostPreview(int mode, int value) {
+	_boostActive = true;
+	_boostMode = mode;
+	_boostValue = value;
+	Party &party = *_vm->_party;
+	for (uint i = 0; i < 6; ++i)
+		_boostBefore[i] = i < party._activeParty.size() ? permanentValue(party._activeParty[i], mode) : 0;
+}
+
+void Screen::drawBoostPreview(const byte *pal, const Graphics::Font *font) {
+	Party &party = *_vm->_party;
+	const byte white = nearestColor(pal, 255, 255, 255);
+	const byte grey = nearestColor(pal, 120, 120, 120);
+	const byte yellow = nearestColor(pal, 255, 220, 60);
+	const byte green = nearestColor(pal, 60, 220, 60);
+
+	int x = 4, y = 6;
+	font->drawString(&_hud, "Permanent boost", x, y, GAME_X - 8, yellow);
+	y += 13;
+	font->drawString(&_hud, Common::String::format("%s %+d", permanentBoostName(_boostMode), _boostValue), x, y, GAME_X - 8, green);
+	y += 16;
+	font->drawString(&_hud, "Name", x, y, 50, grey);
+	font->drawString(&_hud, "Base", 64, y, 28, grey);
+	font->drawString(&_hud, "Gain", 96, y, 28, grey);
+	font->drawString(&_hud, "New", 128, y, 28, grey);
+	y += 12;
+	_hud.hLine(x, y, GAME_X - 4, grey);
+	y += 4;
+
+	for (uint i = 0; i < party._activeParty.size() && i < 6; ++i) {
+		const Character &c = party._activeParty[i];
+		int before = _boostBefore[i];
+		int now = permanentValue(c, _boostMode);
+		bool consumed = now != before;
+		int projected = MIN(before + _boostValue, 255);
+		font->drawString(&_hud, c._name.substr(0, 7), x, y, 58, white);
+		font->drawString(&_hud, Common::String::format("%d", before), 64, y, 28, white);
+		font->drawString(&_hud, Common::String::format("%+d", _boostValue), 96, y, 28, green);
+		font->drawString(&_hud, Common::String::format("%d", consumed ? now : projected), 128, y, 28, consumed ? green : yellow);
+		y += 12;
+	}
+	y += 8;
+	font->drawString(&_hud, "New in white = preview,", x, y, GAME_X - 8, grey); y += 11;
+	font->drawString(&_hud, "green = applied", x, y, GAME_X - 8, grey);
+}
+
 
 void Screen::loadPalette(const Common::Path &name) {
 	File f(name);

@@ -547,6 +547,12 @@ private:
 	bool copyProtectionCheck();
 
 	/**
+	 * If the script at the current position grants a permanent boost, start showing
+	 * a summary of its effect on the whole party
+	 */
+	void previewPermanentBoost();
+
+	/**
 	 * Displays a message
 	 */
 	void display(bool justifyFlag, int var46);

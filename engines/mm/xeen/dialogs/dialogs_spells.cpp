@@ -169,6 +169,16 @@ Character *SpellsDialog::execute(ButtonContainer *priorDialog, Character *c, int
 
 		if (selection >= topIndex && selection < (topIndex + 10))
 			colors[selection - topIndex] = 15;
+
+		if (mode) {
+			// Let the side panels show damage type, range and level-scaled damage
+			Screen &screen = *_vm->_screen;
+			screen._hudSpellCaster = c;
+			screen._hudSpellIds.clear();
+			for (uint idx = 0; idx < _spells.size(); ++idx)
+				screen._hudSpellIds.push_back(_spells[idx]._spellId);
+			screen._hudSpellSelected = selection;
+		}
 		if (_spells.size() == 0)
 			names[0] = errorMsg;
 
@@ -360,6 +370,7 @@ Character *SpellsDialog::execute(ButtonContainer *priorDialog, Character *c, int
 		}
 	} while (!_vm->shouldExit() && _buttonValue != Common::KEYCODE_ESCAPE);
 
+	_vm->_screen->_hudSpellCaster = nullptr;
 	w.close();
 
 	if (_vm->shouldExit())

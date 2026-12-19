@@ -86,6 +86,12 @@ public:
 	int _hudSpellSelected;
 	void drawItemBreakdown(const byte *pal, const Graphics::Font *font);
 	void drawItemCompare(const byte *pal, const Graphics::Font *font);
+	/**
+	 * Draws a 9x9 icon for an element (0 fire, 1 electricity, 2 cold, 3 poison,
+	 * 4 energy, 5 magic, 6 physical)
+	 */
+	void drawElementIcon(const byte *pal, int x, int y, int elem);
+
 	void drawBoostPreview(const byte *pal, const Graphics::Font *font);
 public:
 	/**

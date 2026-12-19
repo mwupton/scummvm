@@ -37,6 +37,8 @@
 
 #include "mm/xeen/dialogs/dialogs_party.h"
 
+#define QUICKSAVE_SLOT 98
+
 namespace MM {
 namespace Xeen {
 
@@ -695,6 +697,26 @@ void Interface::perform() {
 		chargeStep();
 		doStepCode();
 		drawParty(true);
+		break;
+
+	case Common::KEYCODE_F7:
+		// Quick save
+		if (_vm->canSaveGameStateCurrently()) {
+			Common::Error err = _vm->saveGameState(QUICKSAVE_SLOT, "Quick save");
+			ErrorScroll::show(_vm, err.getCode() == Common::kNoError ? "Quick saved." : "Quick save failed.");
+		} else {
+			ErrorScroll::show(_vm, "You can't save here.");
+		}
+		break;
+
+	case Common::KEYCODE_F8:
+		// Quick load
+		if (g_system->getSavefileManager()->exists(_vm->getSaveStateName(QUICKSAVE_SLOT))) {
+			_vm->loadGameState(QUICKSAVE_SLOT);
+			_buttonValue = 0;
+		} else {
+			ErrorScroll::show(_vm, "No quick save yet.\nPress F7 to make one.");
+		}
 		break;
 
 	case Common::KEYCODE_i:

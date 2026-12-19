@@ -83,6 +83,7 @@ enum ItemSelectionButtonTTSTextIndex {
 Character *ItemsDialog::show(XeenEngine *vm, Character *c, ItemsMode mode) {
 	ItemsDialog *dlg = new ItemsDialog(vm);
 	Character *result = dlg->execute(c, mode);
+	vm->_screen->_hudItemCharacter = nullptr;
 	delete dlg;
 
 	return result;
@@ -129,6 +130,8 @@ Character *ItemsDialog::execute(Character *c, ItemsMode mode) {
 
 	enum { REDRAW_NONE, REDRAW_TEXT, REDRAW_FULL } redrawFlag = REDRAW_FULL;
 	for (;;) {
+		_vm->_screen->_hudItemCharacter = c;
+
 		if (redrawFlag == REDRAW_FULL) {
 			// Write text for the dialog
 			Common::String msg;

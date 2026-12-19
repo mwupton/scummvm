@@ -35,6 +35,7 @@ namespace Xeen {
 Screen::Screen(XeenEngine *vm) : _vm(vm) {
 	_fadeIn = false;
 	_hudLastUpdate = 0;
+	_hudItemCharacter = nullptr;
 	create(SCREEN_WIDTH, SCREEN_HEIGHT);
 	_hud.create(BACKEND_WIDTH, BACKEND_HEIGHT);
 	Common::fill(&_tempPalette[0], &_tempPalette[PALETTE_SIZE], 0);
@@ -104,6 +105,11 @@ void Screen::drawHud() {
 
 	Party &party = *_vm->_party;
 
+	if (_hudItemCharacter) {
+		drawItemBreakdown(pal, font);
+		return;
+	}
+
 	// Left panel: party vitals, one block per party member
 	const int blockH = BACKEND_HEIGHT / 6;
 	for (uint i = 0; i < party._activeParty.size() && i < 6; ++i) {
@@ -167,6 +173,127 @@ void Screen::drawHud() {
 	}
 	if (!any)
 		font->drawString(&_hud, "None", rx, y, 140, grey);
+}
+
+void Screen::drawItemBreakdown(const byte *pal, const Graphics::Font *font) {
+	const Character &c = *_hudItemCharacter;
+	const byte white = nearestColor(pal, 255, 255, 255);
+	const byte grey = nearestColor(pal, 120, 120, 120);
+	const byte green = nearestColor(pal, 60, 220, 60);
+	const byte red = nearestColor(pal, 220, 40, 40);
+	const byte yellow = nearestColor(pal, 255, 220, 60);
+	const byte cyan = nearestColor(pal, 80, 220, 230);
+	const byte orange = nearestColor(pal, 255, 150, 40);
+
+	// Left panel: modifiers provided by all equipped items, grouped by type
+	int x = 4, y = 6;
+	font->drawString(&_hud, "Equipment modifiers", x, y, GAME_X - 8, yellow);
+	y += 14;
+	static const char *const ATTR_NAMES[7] = { "Might", "Intellect", "Personality",
+		"Endurance", "Speed", "Accuracy", "Luck" };
+	font->drawString(&_hud, "Attribute modifiers", x, y, GAME_X - 8, cyan);
+	y += 12;
+	bool any = false;
+	for (int a = 0; a < 7; ++a) {
+		int v = c.itemScan(a);
+		if (v) {
+			font->drawString(&_hud, Common::String::format("%s %+d", ATTR_NAMES[a], v), x + 6, y, GAME_X - 12, v > 0 ? green : red);
+			y += 12;
+			any = true;
+		}
+	}
+	if (!any) { font->drawString(&_hud, "none", x + 6, y, GAME_X - 12, grey); y += 12; }
+	y += 6;
+	font->drawString(&_hud, "Armor modifier", x, y, GAME_X - 8, cyan);
+	y += 12;
+	font->drawString(&_hud, Common::String::format("AC %+d", c.itemScan(9)), x + 6, y, GAME_X - 12, white);
+	y += 18;
+	font->drawString(&_hud, "Resistance modifiers", x, y, GAME_X - 8, cyan);
+	y += 12;
+	static const char *const RES_NAMES[6] = { "Fire", "Elec", "Cold", "Poison", "Energy", "Magic" };
+	any = false;
+	for (int r = 0; r < 6; ++r) {
+		int v = c.itemScan(11 + r);
+		if (v) {
+			font->drawString(&_hud, Common::String::format("%s %+d", RES_NAMES[r], v), x + 6, y, GAME_X - 12, green);
+			y += 12;
+			any = true;
+		}
+	}
+	if (!any) font->drawString(&_hud, "none", x + 6, y, GAME_X - 12, grey);
+
+	// Right panel: damage breakdown for the equipped weapon
+	const int rx = GAME_X + SCREEN_WIDTH + 4;
+	y = 6;
+	font->drawString(&_hud, "Weapon damage", rx, y, 150, yellow);
+	y += 14;
+
+	const XeenItem *weapon = nullptr;
+	for (uint i = 0; i < c._weapons.size(); ++i) {
+		const XeenItem &it = c._weapons[i];
+		if (!it.empty() && it.isEquipped()) {
+			weapon = &it;
+			break;
+		}
+	}
+	if (!weapon) {
+		font->drawString(&_hud, "No weapon equipped", rx, y, 150, grey);
+		return;
+	}
+
+	int dice = Res.WEAPON_DAMAGE_BASE[weapon->_id], die = Res.WEAPON_DAMAGE_MULTIPLIER[weapon->_id];
+	font->drawString(&_hud, Res.WEAPON_NAMES[weapon->_id], rx, y, 150, white);
+	y += 14;
+	int minDmg = dice, maxDmg = dice * die;
+	font->drawString(&_hud, Common::String::format("Base: %dd%d  (%d-%d)", dice, die, minDmg, maxDmg), rx, y, 156, white);
+	y += 16;
+	font->drawString(&_hud, "Modifiers", rx, y, 150, grey);
+	_hud.hLine(rx, y + 11, BACKEND_WIDTH - 4, grey);
+	y += 15;
+
+	int flatBonus = 0;
+	if (!weapon->isBad() && weapon->_material >= 37 && weapon->_material <= 58) {
+		int dmg = Res.METAL_DAMAGE[weapon->_material - 37];
+		int hit = Res.METAL_DAMAGE_PERCENT[weapon->_material - 37];
+		flatBonus += dmg;
+		font->drawString(&_hud, Common::String::format("%+d dmg %+d%% hit", dmg, hit), rx, y, 100, green);
+		font->drawString(&_hud, "(weapon)", rx + 104, y, 50, grey);
+		y += 12;
+	}
+	int might = c.statBonus(c.getStat(MIGHT));
+	flatBonus += might;
+	font->drawString(&_hud, Common::String::format("%+d dmg Might", might), rx, y, 100, might >= 0 ? green : red);
+	font->drawString(&_hud, "(attrib)", rx + 104, y, 50, grey);
+	y += 12;
+	if (!weapon->isBad() && weapon->_material < 37 && Res.ELEMENTAL_DAMAGE[weapon->_material] > 0) {
+		static const char *const ELEM[6] = { "Fire", "Elec", "Cold", "Poison", "Energy", "Magic" };
+		int e = (int)weapon->getElementalCategory();
+		font->drawString(&_hud, Common::String::format("+%d %s", Res.ELEMENTAL_DAMAGE[weapon->_material], ELEM[CLIP(e, 0, 5)]), rx, y, 100, orange);
+		font->drawString(&_hud, "(element)", rx + 104, y, 50, grey);
+		y += 12;
+	}
+	if (!weapon->isBad() && weapon->_material >= 59) {
+		int bonus = Res.ATTRIBUTE_BONUSES[weapon->_material - 59];
+		font->drawString(&_hud, Common::String::format("%+d %s", bonus, ATTR_NAMES[CLIP((int)weapon->getAttributeCategory(), 0, 6)]), rx, y, 100, cyan);
+		font->drawString(&_hud, "(item)", rx + 104, y, 50, grey);
+		y += 12;
+	}
+	if (_vm->_party->_heroism) {
+		font->drawString(&_hud, Common::String::format("%+d%% hit Heroism", _vm->_party->_heroism), rx, y, 100, green);
+		font->drawString(&_hud, "(spell)", rx + 104, y, 50, grey);
+		y += 12;
+	}
+	int mult = _vm->_party->_difficulty == ADVENTURER ? 3 : 1;
+	if (mult > 1) {
+		font->drawString(&_hud, "x3 damage", rx, y, 100, green);
+		font->drawString(&_hud, "(difficulty)", rx + 104, y, 56, grey);
+		y += 12;
+	}
+	y += 6;
+	font->drawString(&_hud, "Per hit total", rx, y, 150, yellow);
+	y += 12;
+	int lo = MAX(minDmg + flatBonus, 1) * mult, hi = MAX(maxDmg + flatBonus, 1) * mult;
+	font->drawString(&_hud, Common::String::format("%d - %d", lo, hi), rx + 6, y, 150, white);
 }
 
 void Screen::loadPalette(const Common::Path &name) {

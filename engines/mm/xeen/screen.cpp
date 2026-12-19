@@ -36,6 +36,8 @@ Screen::Screen(XeenEngine *vm) : _vm(vm) {
 	_fadeIn = false;
 	_hudLastUpdate = 0;
 	_hudItemCharacter = nullptr;
+	_hudItemSelected = nullptr;
+	_hudItemCategory = 0;
 	create(SCREEN_WIDTH, SCREEN_HEIGHT);
 	_hud.create(BACKEND_WIDTH, BACKEND_HEIGHT);
 	Common::fill(&_tempPalette[0], &_tempPalette[PALETTE_SIZE], 0);
@@ -107,6 +109,8 @@ void Screen::drawHud() {
 
 	if (_hudItemCharacter) {
 		drawItemBreakdown(pal, font);
+		if (_hudItemSelected)
+			drawItemCompare(pal, font);
 		return;
 	}
 
@@ -173,6 +177,144 @@ void Screen::drawHud() {
 	}
 	if (!any)
 		font->drawString(&_hud, "None", rx, y, 140, grey);
+}
+
+namespace {
+
+struct ItemStats {
+	int _avgDmgTenths = 0;		// Average physical damage per hit, in tenths
+	int _hit = 0;				// Hit chance bonus (%)
+	int _elemDmg[6] = {};		// Elemental damage by category
+	int _ac = 0;
+	int _res[6] = {};
+	int _attr[10] = {};
+};
+
+int armorSlot(uint id) {
+	if (id <= 7) return 3;
+	if (id == 8) return 2;
+	if (id == 9) return 5;
+	if (id == 10) return 9;
+	if (id <= 12) return 10;
+	return 6;
+}
+
+ItemStats getItemStats(const XeenItem &item, int category, const Character &c) {
+	ItemStats st;
+	if (item.isBad())
+		return st;
+
+	if (category == CATEGORY_WEAPON) {
+		int dice = Res.WEAPON_DAMAGE_BASE[item._id], die = Res.WEAPON_DAMAGE_MULTIPLIER[item._id];
+		int flat = c.statBonus(c.getStat(MIGHT));
+		if (item._material >= 37 && item._material <= 58) {
+			flat += Res.METAL_DAMAGE[item._material - 37];
+			st._hit = Res.METAL_DAMAGE_PERCENT[item._material - 37];
+		}
+		st._avgDmgTenths = dice * (die + 1) * 5 + flat * 10;
+		if (item._material < 37 && Res.ELEMENTAL_DAMAGE[item._material] > 0)
+			st._elemDmg[item.getElementalCategory()] = Res.ELEMENTAL_DAMAGE[item._material];
+	} else if (category == CATEGORY_ARMOR) {
+		st._ac = Res.ARMOR_STRENGTHS[item._id];
+		if (item._material >= 37 && item._material <= 58)
+			st._ac += Res.METAL_LAC[item._material - 37];
+		if (item._material < 36 && Res.ELEMENTAL_RESISTANCES[item._material] > 0) {
+			int e = ELEM_FIRE;
+			while (e < ELEM_MAGIC && Res.ELEMENTAL_CATEGORIES[e] < item._material)
+				++e;
+			st._res[e] = Res.ELEMENTAL_RESISTANCES[item._material];
+		}
+	}
+	if (item._material >= 59 && item._material <= 130)
+		st._attr[item.getAttributeCategory()] += Res.ATTRIBUTE_BONUSES[item._material - 59];
+	return st;
+}
+
+} // End of anonymous namespace
+
+void Screen::drawItemCompare(const byte *pal, const Graphics::Font *font) {
+	const Character &c = *_hudItemCharacter;
+	const XeenItem &sel = *_hudItemSelected;
+	const byte white = nearestColor(pal, 255, 255, 255);
+	const byte grey = nearestColor(pal, 120, 120, 120);
+	const byte yellow = nearestColor(pal, 255, 220, 60);
+	const byte green = nearestColor(pal, 60, 220, 60);
+	const byte red = nearestColor(pal, 220, 40, 40);
+
+	if (_hudItemCategory != CATEGORY_WEAPON && _hudItemCategory != CATEGORY_ARMOR)
+		return;
+	if (sel.empty())
+		return;
+
+	// Find what is currently equipped in the same slot
+	const XeenItem *cur = nullptr;
+	if (_hudItemCategory == CATEGORY_WEAPON) {
+		for (uint i = 0; i < c._weapons.size(); ++i)
+			if (!c._weapons[i].empty() && c._weapons[i].isEquipped()) { cur = &c._weapons[i]; break; }
+	} else {
+		int slot = armorSlot(sel._id);
+		for (uint i = 0; i < c._armor.size(); ++i)
+			if (!c._armor[i].empty() && c._armor[i]._frame == slot) { cur = &c._armor[i]; break; }
+	}
+	if (cur == &sel) {
+		font->drawString(&_hud, "Selected item is already equipped", GAME_X + 4, GAME_Y + SCREEN_HEIGHT + 4, 312, grey);
+		return;
+	}
+
+	ItemStats a = getItemStats(sel, _hudItemCategory, c);
+	ItemStats b;
+	if (cur)
+		b = getItemStats(*cur, _hudItemCategory, c);
+
+	const int x0 = GAME_X + 4;
+	int y = GAME_Y + SCREEN_HEIGHT + 4;
+	font->drawString(&_hud, cur ? "If equipped, change vs. current item:" : "If equipped (nothing in that slot now):", x0, y, 312, yellow);
+	y += 13;
+
+	struct Row { Common::String text; int delta; };
+	Common::Array<Row> rows;
+	auto add = [&](const Common::String &label, int delta, bool tenths = false) {
+		if (!delta)
+			return;
+		Common::String v = tenths ? Common::String::format("%+d.%d", delta / 10, ABS(delta) % 10)
+			: Common::String::format("%+d", delta);
+		if (tenths && delta < 0 && delta > -10)
+			v = Common::String::format("-0.%d", -delta);
+		Row r;
+		r.text = Common::String::format("%s %s", label.c_str(), v.c_str());
+		r.delta = delta;
+		rows.push_back(r);
+	};
+
+	if (_hudItemCategory == CATEGORY_WEAPON) {
+		add("Avg dmg", a._avgDmgTenths - b._avgDmgTenths, true);
+		add("Hit %", a._hit - b._hit);
+		for (int e = 0; e < 6; ++e)
+			add(Common::String(Res.ELEMENTAL_NAMES[e]) + " dmg", a._elemDmg[e] - b._elemDmg[e]);
+	} else {
+		add("Armor", a._ac - b._ac);
+		for (int e = 0; e < 6; ++e)
+			add(Common::String(Res.ELEMENTAL_NAMES[e]) + " res", a._res[e] - b._res[e]);
+	}
+	for (int t = 0; t < 10; ++t)
+		add(Res.ATTRIBUTE_NAMES[t], a._attr[t] - b._attr[t]);
+
+	if (rows.empty()) {
+		font->drawString(&_hud, "No change", x0, y, 312, grey);
+		return;
+	}
+	int col = 0, y0 = y;
+	for (uint i = 0; i < rows.size(); ++i) {
+		int x = x0 + col * 104;
+		font->drawString(&_hud, rows[i].text, x, y, 102, rows[i].delta > 0 ? green : red);
+		if (++col == 3) {
+			col = 0;
+			y += 11;
+			if (y > BACKEND_HEIGHT - 12)
+				break;
+		}
+	}
+	(void)y0;
 }
 
 void Screen::drawItemBreakdown(const byte *pal, const Graphics::Font *font) {

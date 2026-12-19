@@ -125,7 +125,7 @@ const char *XeenItem::getItemName(ItemCategory category, uint id) {
 
 InventoryItems::InventoryItems(Character *character, ItemCategory category) :
 	_character(character), _category(category) {
-	resize(INV_ITEMS_TOTAL);
+	resize(CHAR_ITEMS_TOTAL);
 
 	_names = Res.ITEM_NAMES[category];
 }
@@ -137,8 +137,8 @@ void InventoryItems::clear() {
 
 InventoryItems &InventoryItems::operator=(const InventoryItems &src) {
 	Common::Array<XeenItem>::clear();
-	assert(src.size() == INV_ITEMS_TOTAL);
-	for (uint idx = 0; idx < INV_ITEMS_TOTAL; ++idx)
+	assert(src.size() == CHAR_ITEMS_TOTAL);
+	for (uint idx = 0; idx < CHAR_ITEMS_TOTAL; ++idx)
 		push_back(src[idx]);
 	return *this;
 }
@@ -280,7 +280,7 @@ void InventoryItems::enchantItem(int itemIndex, int amount) {
 }
 
 bool InventoryItems::isFull() const {
-	assert(size() == INV_ITEMS_TOTAL);
+	assert(size() == CHAR_ITEMS_TOTAL);
 	return !operator[](size() - 1).empty();
 }
 
@@ -829,7 +829,7 @@ const InventoryItems &InventoryItemsGroup::operator[](ItemCategory category) con
 }
 
 void InventoryItemsGroup::breakAllItems() {
-	for (int idx = 0; idx < INV_ITEMS_TOTAL; ++idx) {
+	for (int idx = 0; idx < CHAR_ITEMS_TOTAL; ++idx) {
 		if (_owner->_weapons[idx]._id < XEEN_SLAYER_SWORD) {
 			_owner->_weapons[idx]._state._broken = true;
 			// WORKAROUND: For consistency, we don't de-equip broken items
@@ -846,7 +846,7 @@ void InventoryItemsGroup::breakAllItems() {
 }
 
 void InventoryItemsGroup::curseUncurse(bool curse) {
-	for (int idx = 0; idx < INV_ITEMS_TOTAL; ++idx) {
+	for (int idx = 0; idx < CHAR_ITEMS_TOTAL; ++idx) {
 		_owner->_weapons[idx]._state._cursed = curse && _owner->_weapons[idx]._id < XEEN_SLAYER_SWORD;
 		_owner->_armor[idx]._state._cursed = curse;
 		_owner->_accessories[idx]._state._cursed = curse;
@@ -855,7 +855,7 @@ void InventoryItemsGroup::curseUncurse(bool curse) {
 }
 
 bool InventoryItemsGroup::hasCursedItems() const {
-	for (int idx = 0; idx < INV_ITEMS_TOTAL; ++idx) {
+	for (int idx = 0; idx < CHAR_ITEMS_TOTAL; ++idx) {
 		for (ItemCategory cat = CATEGORY_WEAPON; cat <= CATEGORY_MISC; cat = (ItemCategory)((int)cat + 1)) {
 			if ((*this)[cat][idx]._state._cursed)
 				return true;

@@ -66,6 +66,17 @@ public:
 	Roster();
 
 	void synchronize(Common::Serializer &s);
+
+	/**
+	 * Synchronizes the extra backpack pages (beyond the original 9 slots per
+	 * category). Not part of the original character data format.
+	 */
+	void synchronizeExtraItems(Common::Serializer &s);
+
+	/**
+	 * Empties the extra backpack pages
+	 */
+	void clearExtraItems();
 };
 
 class Treasure {

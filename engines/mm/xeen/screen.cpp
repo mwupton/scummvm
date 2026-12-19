@@ -40,6 +40,7 @@ Screen::Screen(XeenEngine *vm) : _vm(vm) {
 	_hudSpellSelected = -1;
 	_hudItemCharacter = nullptr;
 	_hudItemSelected = nullptr;
+	_hudItemPage = 0;
 	_hudItemCategory = 0;
 	_hudCharacter = nullptr;
 	_boostActive = false;
@@ -659,6 +660,8 @@ void Screen::drawItemBreakdown(const byte *pal, const Graphics::Font *font) {
 	// Left panel: modifiers provided by all equipped items, grouped by type
 	int x = 4, y = 6;
 	font->drawString(&_hud, "Equipment modifiers", x, y, GAME_X - 8, yellow);
+	y += 14;
+	font->drawString(&_hud, Common::String::format("Backpack page %d/%d (PgUp/PgDn)", _hudItemPage + 1, INV_PAGES), x, y, GAME_X - 8, grey);
 	y += 14;
 	static const char *const ATTR_NAMES[7] = { "Might", "Intellect", "Personality",
 		"Endurance", "Speed", "Accuracy", "Luck" };

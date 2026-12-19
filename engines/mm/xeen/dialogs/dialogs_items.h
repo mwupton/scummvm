@@ -43,8 +43,9 @@ private:
 	Character _itemsCharacter;
 	Character *_oldCharacter;
 	DrawStruct _itemsDrawList[INV_ITEMS_TOTAL];
+	int _page;
 
-	ItemsDialog(XeenEngine *vm) : ButtonContainer(vm), _oldCharacter(nullptr) {}
+	ItemsDialog(XeenEngine *vm) : ButtonContainer(vm), _oldCharacter(nullptr), _page(0) {}
 
 	Character *execute(Character *c, ItemsMode mode);
 
@@ -86,9 +87,10 @@ private:
 	SpriteResource _icons;
 	int _actionIndex;
 	InventoryItems &_items;
+	int _page;
 
-	ItemSelectionDialog(XeenEngine *vm, int actionIndex, InventoryItems &items, const Common::StringArray &ttsItemButtonTexts) : ButtonContainer(vm),
-			_actionIndex(actionIndex), _items(items) {
+	ItemSelectionDialog(XeenEngine *vm, int actionIndex, InventoryItems &items, const Common::StringArray &ttsItemButtonTexts, int page) : ButtonContainer(vm),
+			_actionIndex(actionIndex), _items(items), _page(page) {
 		loadButtons();
 #ifdef USE_TTS
 		_buttonTexts = ttsItemButtonTexts;
@@ -113,7 +115,7 @@ public:
 	 * @param ttsItemButtonTexts	Text for each item button
 	 * @returns						Selected item index
 	 */
-	static int show(int actionIndex, InventoryItems &items, const Common::StringArray &ttsItemButtonTexts);
+	static int show(int actionIndex, InventoryItems &items, const Common::StringArray &ttsItemButtonTexts, int page = 0);
 };
 
 

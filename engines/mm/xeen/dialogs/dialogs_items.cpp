@@ -106,6 +106,7 @@ Character *ItemsDialog::execute(Character *c, ItemsMode mode) {
 		mode = ITEMMODE_CHAR_INFO;
 	bool updateStock = mode == ITEMMODE_BUY;
 	int itemIndex = -1;
+	int page = 0;
 	Common::StringArray lines;
 	uint arr[40];
 	int actionIndex = -1;
@@ -133,10 +134,17 @@ Character *ItemsDialog::execute(Character *c, ItemsMode mode) {
 	for (;;) {
 		_vm->_screen->_hudItemCharacter = c;
 		_vm->_screen->_hudItemCategory = category;
-		_vm->_screen->_hudItemSelected = (c && itemIndex >= 0 && itemIndex < INV_ITEMS_TOTAL &&
+		_vm->_screen->_hudItemPage = page;
+		_vm->_screen->_hudItemSelected = (c && itemIndex >= 0 && itemIndex < CHAR_ITEMS_TOTAL &&
 			!c->_items[category][itemIndex].empty()) ? &c->_items[category][itemIndex] : nullptr;
 
 		if (redrawFlag == REDRAW_FULL) {
+			// Make sure the page is still valid
+			if (mode == ITEMMODE_BUY)
+				page = 0;
+			while (page > 0 && c->_items[category][page * INV_ITEMS_TOTAL].empty())
+				--page;
+
 			// Write text for the dialog
 			Common::String msg;
 			if (mode != ITEMMODE_CHAR_INFO && mode != ITEMMODE_8 && mode != ITEMMODE_ENCHANT
@@ -177,13 +185,14 @@ Character *ItemsDialog::execute(Character *c, ItemsMode mode) {
 		if (redrawFlag == REDRAW_TEXT || redrawFlag == REDRAW_FULL) {
 			lines.clear();
 
-			for (int idx = 0; idx < INV_ITEMS_TOTAL; ++idx) {
-				DrawStruct &ds = _itemsDrawList[idx];
+			for (int row = 0; row < INV_ITEMS_TOTAL; ++row) {
+				const int idx = page * INV_ITEMS_TOTAL + row;
+				DrawStruct &ds = _itemsDrawList[row];
 				XeenItem &i = c->_items[category][idx];
 
 				ds._sprites = nullptr;
 				ds._x = 8;
-				ds._y = 18 + idx * 9;
+				ds._y = 18 + row * 9;
 
 				switch (category) {
 				case CATEGORY_WEAPON:
@@ -193,12 +202,12 @@ Character *ItemsDialog::execute(Character *c, ItemsMode mode) {
 						if ((mode == ITEMMODE_CHAR_INFO && !g_vm->_extOptions._showItemCosts)
 								|| mode == ITEMMODE_8 || mode == ITEMMODE_ENCHANT || mode == ITEMMODE_RECHARGE) {
 							lines.push_back(Common::String::format(Res.ITEMS_DIALOG_LINE1,
-								arr[idx], idx + 1,
-								c->_items[category].getFullDescription(idx, arr[idx]).c_str()));
+								arr[row], row + 1,
+								c->_items[category].getFullDescription(idx, arr[row]).c_str()));
 						} else {
 							lines.push_back(Common::String::format(Res.ITEMS_DIALOG_LINE2,
-								arr[idx], idx + 1,
-								c->_items[category].getFullDescription(idx, arr[idx]).c_str(),
+								arr[row], row + 1,
+								c->_items[category].getFullDescription(idx, arr[row]).c_str(),
 								calcItemCost(c, idx,
 									(mode == ITEMMODE_CHAR_INFO) ? ITEMMODE_BUY : mode,
 									mode == ITEMMODE_TO_GOLD ? 1 : startingChar->_skills[MERCHANT],
@@ -211,7 +220,7 @@ Character *ItemsDialog::execute(Character *c, ItemsMode mode) {
 							ds._frame = i._frame;
 						else
 							ds._frame = 14;
-					} else if (ds._sprites == nullptr && idx == 0) {
+					} else if (ds._sprites == nullptr && row == 0) {
 						lines.push_back(Res.NO_ITEMS_AVAILABLE);
 					}
 					break;
@@ -219,7 +228,7 @@ Character *ItemsDialog::execute(Character *c, ItemsMode mode) {
 				case CATEGORY_MISC:
 					if (i._material == 0) {
 						// No item
-						if (idx == 0) {
+						if (row == 0) {
 							lines.push_back(Res.NO_ITEMS_AVAILABLE);
 						}
 					} else {
@@ -234,8 +243,8 @@ Character *ItemsDialog::execute(Character *c, ItemsMode mode) {
 						}
 
 						lines.push_back(Common::String::format(Res.ITEMS_DIALOG_LINE2,
-							arr[idx], idx + 1,
-							c->_items[category].getFullDescription(idx, arr[idx]).c_str(),
+							arr[row], row + 1,
+							c->_items[category].getFullDescription(idx, arr[row]).c_str(),
 							calcItemCost(c, idx, tempMode, skill, category)
 						));
 					}
@@ -361,6 +370,7 @@ Character *ItemsDialog::execute(Character *c, ItemsMode mode) {
 
 		// If it's time to do an item action, take care of it
 		if (actionIndex >= 0) {
+			_page = page;
 			int result = doItemOptions(*c, actionIndex, itemIndex, category, mode);
 			if (result == 1) {
 				// Finish dialog with no selected character
@@ -440,7 +450,7 @@ Character *ItemsDialog::execute(Character *c, ItemsMode mode) {
 							ErrorScroll::show(_vm, Common::String::format(
 													   Res.CATEGORY_BACKPACK_IS_FULL[category], newChar->_name.c_str()));
 						else {
-							XeenItem &destItem = destItems[INV_ITEMS_TOTAL - 1];
+							XeenItem &destItem = destItems[CHAR_ITEMS_TOTAL - 1];
 							destItem = srcItem;
 							srcItem.clear();
 							destItem._frame = 0;
@@ -470,13 +480,13 @@ Character *ItemsDialog::execute(Character *c, ItemsMode mode) {
 				   Common::KEYCODE_9 == _buttonValue) {
 			// Select an item
 			if (mode != ITEMMODE_3) {
-				_buttonValue -= Common::KEYCODE_1;
+				_buttonValue = _buttonValue - Common::KEYCODE_1 + page * INV_ITEMS_TOTAL;
 				if (_buttonValue != itemIndex) {
 					// Check whether the new selection has an associated item
 					if (!c->_items[category][_buttonValue].empty()) {
 						itemIndex = _buttonValue;
 						Common::fill(&arr[0], &arr[40], 0);
-						arr[itemIndex] = 15;
+						arr[itemIndex - page * INV_ITEMS_TOTAL] = 15;
 					}
 				} else {
 					Common::fill(&arr[0], &arr[40], 0);
@@ -486,24 +496,38 @@ Character *ItemsDialog::execute(Character *c, ItemsMode mode) {
 				redrawFlag = REDRAW_TEXT;
 			}
 
+		} else if (Common::KEYCODE_PAGEUP == _buttonValue || Common::KEYCODE_PAGEDOWN == _buttonValue) {
+			// Switch between pages of the backpack
+			int newPage = CLIP(page + (_buttonValue == Common::KEYCODE_PAGEDOWN ? 1 : -1), 0, INV_PAGES - 1);
+			if (newPage != page && mode != ITEMMODE_BUY) {
+				page = newPage;
+				itemIndex = -1;
+				Common::fill(&arr[0], &arr[40], 0);
+				redrawFlag = REDRAW_TEXT;
+			}
+
 		} else if (Res.KeyConstants.DialogsItems.KEY_WEAPONS == _buttonValue) {
 			// Weapons category
 			category = CATEGORY_WEAPON;
+			page = 0;
 			redrawFlag = REDRAW_FULL;
 
 		} else if (Res.KeyConstants.DialogsItems.KEY_ARMOR == _buttonValue) {
 			// Armor category
 			category = CATEGORY_ARMOR;
+			page = 0;
 			redrawFlag = REDRAW_FULL;
 
 		} else if (Res.KeyConstants.DialogsItems.KEY_ACCESSORY == _buttonValue) {
 			// Accessories category
 			category = CATEGORY_ACCESSORY;
+			page = 0;
 			redrawFlag = REDRAW_FULL;
 
 		} else if (Res.KeyConstants.DialogsItems.KEY_MISC == _buttonValue) {
 			// Misc
 			category = CATEGORY_MISC;
+			page = 0;
 			redrawFlag = REDRAW_FULL;
 
 		} else if (mode == ITEMMODE_ENCHANT ||
@@ -852,7 +876,7 @@ int ItemsDialog::doItemOptions(Character &c, int actionIndex, int itemIndex, Ite
 		// Inventory is empty
 		return category == CATEGORY_MISC ? 0 : 2;
 
-	if (itemIndex < 0 || itemIndex > 8) {
+	if (itemIndex < 0 || itemIndex >= CHAR_ITEMS_TOTAL) {
 		// Populate item button texts. Text for items starts at keycode 1 and ends at keycode 9
 		Common::StringArray ttsItemButtonTexts;
 #ifdef USE_TTS
@@ -867,7 +891,7 @@ int ItemsDialog::doItemOptions(Character &c, int actionIndex, int itemIndex, Ite
 			}
 		}
 #endif
-		itemIndex = ItemSelectionDialog::show(actionIndex, items, ttsItemButtonTexts);
+		itemIndex = ItemSelectionDialog::show(actionIndex, items, ttsItemButtonTexts, _page);
 	}
 
 	if (itemIndex != -1) {
@@ -960,7 +984,7 @@ int ItemsDialog::doItemOptions(Character &c, int actionIndex, int itemIndex, Ite
 
 						// Add entry to the end of the list
 						XeenItem &srcItem = c._items[category][itemIndex];
-						XeenItem &destItem = _oldCharacter->_items[category][INV_ITEMS_TOTAL - 1];
+						XeenItem &destItem = _oldCharacter->_items[category][CHAR_ITEMS_TOTAL - 1];
 						destItem = srcItem;
 						destItem._frame = 0;
 
@@ -1136,8 +1160,8 @@ void ItemsDialog::speakText(const Common::String &text, uint8 headerCount, uint8
 
 /*------------------------------------------------------------------------*/
 
-int ItemSelectionDialog::show(int actionIndex, InventoryItems &items, const Common::StringArray &ttsItemButtonTexts) {
-	ItemSelectionDialog *dlg = new ItemSelectionDialog(g_vm, actionIndex, items, ttsItemButtonTexts);
+int ItemSelectionDialog::show(int actionIndex, InventoryItems &items, const Common::StringArray &ttsItemButtonTexts, int page) {
+	ItemSelectionDialog *dlg = new ItemSelectionDialog(g_vm, actionIndex, items, ttsItemButtonTexts, page);
 	int result = dlg->execute();
 	delete dlg;
 
@@ -1190,7 +1214,7 @@ int ItemSelectionDialog::execute() {
 		}
 		else if (_buttonValue >= Common::KEYCODE_1 && _buttonValue <= Common::KEYCODE_9) {
 			// Check whether there's an item at the selected index
-			int selectedIndex = _buttonValue - Common::KEYCODE_1;
+			int selectedIndex = _buttonValue - Common::KEYCODE_1 + _page * INV_ITEMS_TOTAL;
 			if (!_items[selectedIndex]._id)
 				continue;
 

@@ -19,7 +19,10 @@
  *
  */
 
+#include "common/config-manager.h"
 #include "mm/xeen/spells.h"
+#include "mm/xeen/dialogs/dialogs_message.h"
+#include "mm/xeen/dialogs/dialogs_query.h"
 #include "mm/xeen/dialogs/dialogs_items.h"
 #include "mm/xeen/dialogs/dialogs_spells.h"
 #include "mm/xeen/files.h"
@@ -31,8 +34,10 @@ namespace Xeen {
 
 Spells::Spells(XeenEngine *vm) : _vm(vm) {
 	_lastCaster = 0;
+	_macroRecording = false;
 
 	load();
+	loadMacro();
 }
 
 void Spells::load() {
@@ -183,6 +188,9 @@ int Spells::castSpell(Character *c, MagicSpell spellId) {
 
 	// Try and subtract the SP and gem requirements for the spell
 	int resultError = subSpellCost(*c, spellId);
+	if (!resultError && _macroRecording && _vm->_mode != MODE_COMBAT) {
+		recordCast(c, spellId);
+	}
 	if (resultError) {
 		CantCast::show(_vm, spellId, resultError);
 		result = -1;
@@ -1298,6 +1306,156 @@ void Spells::frostbite2() {
 	combat._rangeType = RT_SINGLE;
 	sound.playFX(15);
 	combat.rangedAttack(POW_FROST_WAVE);
+}
+
+} // End of namespace Xeen
+} // End of namespace MM
+
+namespace MM {
+namespace Xeen {
+
+static const char *const MACRO_KEY = "xeen_spell_macro";
+
+void Spells::loadMacro() {
+	_macro.clear();
+	if (!ConfMan.hasKey(MACRO_KEY))
+		return;
+
+	// Format: "caster:spell,caster:spell,..."
+	Common::String data = ConfMan.get(MACRO_KEY);
+	const char *p = data.c_str();
+	while (*p) {
+		int caster = 0, spell = 0;
+		if (sscanf(p, "%d:%d", &caster, &spell) != 2)
+			break;
+		if (caster >= 0 && caster < MAX_ACTIVE_PARTY && spell >= 0 && spell < TOTAL_SPELLS)
+			_macro.push_back(MacroStep(caster, spell));
+		const char *comma = strchr(p, ',');
+		if (!comma)
+			break;
+		p = comma + 1;
+	}
+}
+
+void Spells::saveMacro() {
+	Common::String data;
+	for (uint i = 0; i < _macro.size(); ++i) {
+		if (i > 0)
+			data += ",";
+		data += Common::String::format("%d:%d", _macro[i]._caster, _macro[i]._spellId);
+	}
+	ConfMan.set(MACRO_KEY, data);
+	ConfMan.flushToDisk();
+}
+
+void Spells::toggleMacroRecording() {
+	if (!_macroRecording) {
+		_macroRecording = true;
+		_macro.clear();
+		ErrorScroll::show(_vm, "Recording spell macro.\nPress Shift+Z to stop.");
+	} else {
+		_macroRecording = false;
+		saveMacro();
+		Common::String msg = Common::String::format("Macro saved: %u spell(s).\nPress Z to cast them.", _macro.size());
+		ErrorScroll::show(_vm, msg);
+	}
+}
+
+void Spells::recordCast(Character *c, int spellId) {
+	Party &party = *_vm->_party;
+	for (uint i = 0; i < party._activeParty.size(); ++i) {
+		if (&party._activeParty[i] == c) {
+			if (_macro.size() < 20)
+				_macro.push_back(MacroStep(i, spellId));
+			return;
+		}
+	}
+}
+
+void Spells::runMacro() {
+	Party &party = *_vm->_party;
+
+	if (_macroRecording) {
+		ErrorScroll::show(_vm, "Recording in progress.\nPress Shift+Z to stop.");
+		return;
+	}
+
+	if (_macro.empty()) {
+		ErrorScroll::show(_vm, "No spell macro recorded.\nShift+Z, cast, Shift+Z.");
+		return;
+	}
+
+	// Work out in advance which steps can be afforded, spending points in sequence
+	int sp[MAX_ACTIVE_PARTY];
+	for (uint i = 0; i < party._activeParty.size() && i < MAX_ACTIVE_PARTY; ++i)
+		sp[i] = party._activeParty[i]._currentSp;
+	int gems = party._gems;
+	Common::Array<bool> ok;
+	Common::StringArray failed;
+
+	for (uint i = 0; i < _macro.size(); ++i) {
+		const MacroStep &step = _macro[i];
+		bool good = true;
+		Common::String why;
+		if (step._caster >= (int)party._activeParty.size()) {
+			good = false;
+			why = "no caster";
+		} else {
+			Character &c = party._activeParty[step._caster];
+			int spCost = Res.SPELL_COSTS[step._spellId];
+			if (spCost <= 0)
+				spCost = c.getCurrentLevel() * -spCost;
+			int gemCost = Res.SPELL_GEM_COST[step._spellId];
+			if (c.isDisabledOrDead()) {
+				good = false;
+				why = "disabled";
+			} else if (spCost > sp[step._caster]) {
+				good = false;
+				why = "SP";
+			} else if (gemCost > gems) {
+				good = false;
+				why = "gems";
+			} else {
+				sp[step._caster] -= spCost;
+				gems -= gemCost;
+			}
+			if (!good)
+				failed.push_back(Common::String::format("%s (%s, %s)", _spellNames[step._spellId].c_str(),
+					c._name.c_str(), why.c_str()));
+		}
+		ok.push_back(good);
+	}
+
+	if (!failed.empty()) {
+		Common::String msg = Common::String::format("%u of %u spells can't be cast:\n%s%s\nCast the rest?",
+			failed.size(), _macro.size(), failed[0].c_str(), failed.size() > 1 ? " +more" : "");
+		if (!Confirm::show(_vm, msg))
+			return;
+	}
+
+	// Cast the steps that can be afforded, in order
+	Common::StringArray notCast;
+	for (uint i = 0; i < _macro.size(); ++i) {
+		const MacroStep &step = _macro[i];
+		if (!ok[i]) {
+			Character *c = step._caster < (int)party._activeParty.size() ? &party._activeParty[step._caster] : nullptr;
+			notCast.push_back(Common::String::format("%s%s", _spellNames[step._spellId].c_str(),
+				c ? (" - " + c->_name).c_str() : ""));
+			continue;
+		}
+		Character &c = party._activeParty[step._caster];
+		if (castSpell(&c, (MagicSpell)step._spellId) == -1)
+			notCast.push_back(Common::String::format("%s - %s", _spellNames[step._spellId].c_str(), c._name.c_str()));
+	}
+
+	// Report everything that wasn't cast, two per page
+	for (uint i = 0; i < notCast.size(); i += 2) {
+		Common::String msg = i == 0 ? "Not cast:\n" : "Not cast (cont.):\n";
+		msg += notCast[i];
+		if (i + 1 < notCast.size())
+			msg += ", " + notCast[i + 1];
+		ErrorScroll::show(_vm, msg);
+	}
 }
 
 } // End of namespace Xeen

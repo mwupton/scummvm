@@ -680,6 +680,23 @@ void Interface::perform() {
 		Dismiss::show(_vm);
 		break;
 
+	case (Common::KBD_SHIFT << 16) | Common::KEYCODE_z:
+		// Start/stop recording the spell macro
+		_vm->_spells->toggleMacroRecording();
+		break;
+
+	case Common::KEYCODE_z:
+		// Cast the recorded spell macro
+		if (_tillMove) {
+			combat.moveMonsters();
+			draw3d(true);
+		}
+		_vm->_spells->runMacro();
+		chargeStep();
+		doStepCode();
+		drawParty(true);
+		break;
+
 	case Common::KEYCODE_i:
 		// Show Info dialog
 		combat._moveMonsters = false;

@@ -53,13 +53,20 @@ namespace Xeen {
 #define HUD_BOTTOM_Y HUD_VIEW_H
 // Where the 2x view image goes, and the game area it comes from
 #define HUD_VIEW_IMG_X (HUD_VIEW_X + 4)
-#define HUD_VIEW_IMG_Y 8
-#define HUD_VIEW_SRC Common::Rect(8, 8, 224, 136)
+#define HUD_VIEW_IMG_Y 22
+#define HUD_VIEW_SRC Common::Rect(8, 16, 224, 136)
+// The bat hanging over the top of the original view, which is shown at its
+// original size rather than enlarged with the view
+#define BAT_X0 62
+#define BAT_X1 168
 // Game dialogs are shown at their original size over the view at this offset
 #define HUD_DIALOG_X (HUD_VIEW_X + 60)
 #define HUD_DIALOG_Y 6
 // Extra action buttons in the bottom bar
 #define HUD_BUTTONS 6
+
+// Number of text styles used for the information panels
+#define TEXT_STYLES 9
 
 #define PALETTE_COUNT 256
 #define PALETTE_SIZE (256 * 3)
@@ -106,7 +113,7 @@ private:
 	// Palette-mapped art and text styles for the panels
 	byte _artPal[PALETTE_SIZE];
 	Common::HashMap<uint32, byte> _artColors;
-	byte _ts[8][4];
+	byte _ts[TEXT_STYLES][4];
 	byte _barRed, _barBlue, _barBack, _dark, _gold;
 	void refreshArtPalette();
 	byte artColor(byte r, byte g, byte b);
@@ -122,6 +129,15 @@ private:
 	void wrapText(const Common::String &s, int width, Common::Array<Common::String> &lines, bool reduced = true) const;
 	void drawBar(const Common::Rect &r, int val, int maxVal, byte col);
 	void drawViewFrame();
+
+	/**
+	 * Draws the animated border pieces at their original size at the edges
+	 * of the enlarged view
+	 */
+	void drawBorderPieces();
+	int _batDepth[BAT_X1 - BAT_X0];
+	XSurface _viewOutline;
+	bool _batDepthValid;
 	void drawPartyPanel();
 	void drawInfoPanel();
 	void drawBottomBar();
@@ -194,6 +210,11 @@ public:
 	 * current layout
 	 */
 	Common::Point mapMouse(const Common::Point &pt) const;
+
+	/**
+	 * Returns true while the 16:9 layout with the enlarged view is shown
+	 */
+	bool isLayoutActive() const { return _layoutActive; }
 
 	/**
 	 * If the position is over one of the extra action buttons, returns the key

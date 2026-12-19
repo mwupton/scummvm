@@ -42,9 +42,9 @@ const int FACE_Y = 150;
 const int GEM_Y = 184;
 
 // Text styles: colour indexes 1-3 of a glyph (body, shadow, outline)
-enum TextStyle { TS_INK = 0, TS_HEAD, TS_OK, TS_BAD, TS_VALUE, TS_GOLD, TS_ENGRAVED, TS_DIM };
+enum TextStyle { TS_INK = 0, TS_HEAD, TS_OK, TS_BAD, TS_VALUE, TS_GOLD, TS_ENGRAVED, TS_DIM, TS_BLUE };
 
-const byte STYLE_RGB[8][3][3] = {
+const byte STYLE_RGB[TEXT_STYLES][3][3] = {
 	{ { 57, 60, 57 }, { 57, 60, 57 }, { 0, 0, 0 } },			// Ink
 	{ { 90, 40, 20 }, { 150, 30, 20 }, { 0, 0, 0 } },			// Heading
 	{ { 20, 100, 20 }, { 20, 100, 20 }, { 0, 0, 0 } },			// Good
@@ -52,10 +52,11 @@ const byte STYLE_RGB[8][3][3] = {
 	{ { 30, 24, 20 }, { 106, 238, 82 }, { 30, 24, 20 } },		// Green value
 	{ { 30, 24, 20 }, { 238, 206, 82 }, { 30, 24, 20 } },		// Gold
 	{ { 28, 28, 28 }, { 28, 28, 28 }, { 215, 215, 215 } },		// Engraved
-	{ { 120, 90, 70 }, { 120, 90, 70 }, { 0, 0, 0 } }			// Faded
+	{ { 120, 90, 70 }, { 120, 90, 70 }, { 0, 0, 0 } },			// Faded
+	{ { 20, 70, 225 }, { 20, 70, 225 }, { 0, 0, 0 } }			// Blue
 };
 // Which glyph colour indexes are drawn for each style (bit 1-3)
-const byte STYLE_MASK[8] = { 0x6, 0x6, 0x6, 0x6, 0xE, 0xE, 0xE, 0x6 };
+const byte STYLE_MASK[TEXT_STYLES] = { 0x6, 0x6, 0x6, 0x6, 0xE, 0xE, 0xE, 0x6, 0x6 };
 
 // Extra action buttons, in the bottom bar
 struct HudButton {
@@ -114,6 +115,7 @@ Screen::Screen(XeenEngine *vm) : _vm(vm) {
 	_boostValue = 0;
 	_baseCacheValid = false;
 	_layoutActive = false;
+	_batDepthValid = false;
 	Common::fill(&_boostBefore[0], &_boostBefore[6], 0);
 	Common::fill(&_artPal[0], &_artPal[PALETTE_SIZE], 0);
 	Common::fill(&_ts[0][0], &_ts[0][0] + sizeof(_ts), 0);
@@ -224,9 +226,95 @@ void Screen::composeFrame() {
 	_frame.blitFrom(_comp, ICONS_SRC, ICONS_DEST);
 	_frame.blitFrom(_comp, ARROWS_SRC, ARROWS_DEST);
 
+	drawBorderPieces();
+
 	// Open dialogs at their original size over the view
 	for (const Common::Rect &r : _overlays)
 		_frame.blitFrom(*this, r, Common::Point(HUD_DIALOG_X + r.left, HUD_DIALOG_Y + r.top));
+}
+
+void Screen::drawBorderPieces() {
+	Interface &intf = *_vm->_interface;
+	SpriteResource &sprites = intf.borderSprites();
+	const Common::Rect src = HUD_VIEW_SRC;
+	const int viewR = HUD_VIEW_IMG_X + src.width() * 2;
+
+	// The bat at the top of the view. Its wings are part of the background,
+	// and their lower edge is where the view's outline sprite has its
+	// lowest black pixel in each column
+	if (!_batDepthValid) {
+		XSurface &outline = _viewOutline;
+		_vm->_resources->_globalSprites.draw(outline, 0, Common::Point(0, 0), SPRFLAG_RESIZE);
+		for (int x = BAT_X0; x < BAT_X1; ++x) {
+			int depth = 0;
+			for (int y = 0; y < 12 && y < outline.h; ++y) {
+				if (x - 8 < outline.w && *(const byte *)outline.getBasePtr(x - 8, y))
+					depth = y + 8 + 1;
+			}
+			_batDepth[x - BAT_X0] = depth;
+		}
+		_batDepthValid = true;
+	}
+	const int batX = HUD_VIEW_IMG_X + ((BAT_X0 + BAT_X1) / 2 - src.left) * 2 - (BAT_X1 - BAT_X0) / 2;
+	const int batY = HUD_VIEW_IMG_Y;
+	for (int x = BAT_X0; x < BAT_X1; ++x) {
+		const int depth = _batDepth[x - BAT_X0];
+		if (depth <= src.top - 8 + 1)
+			continue;
+		for (int y = 0; y < depth; ++y) {
+			const int fx = batX + x - BAT_X0, fy = batY - 8 + y;
+			if (fy < 0 || *(const byte *)_hudMask.getBasePtr(fx, fy))
+				continue;
+			// The bat's outline comes from the view outline sprite, which
+			// isn't drawn into the scene in this layout
+			byte c = *(const byte *)_comp.getBasePtr(x, y);
+			if (y >= 8 && x - 8 < _viewOutline.w && y - 8 < _viewOutline.h) {
+				const byte o = *(const byte *)_viewOutline.getBasePtr(x - 8, y - 8);
+				if (o)
+					c = o;
+			}
+			*(byte *)_frame.getBasePtr(fx, fy) = c;
+		}
+	}
+
+	for (const Interface::BorderPiece &piece : intf._borderPieces) {
+		if (piece._frame < 0 || piece._frame >= (int)sprites.size())
+			continue;
+		XSurface img;
+		sprites.draw(img, piece._frame, Common::Point(0, 0), SPRFLAG_RESIZE);
+		const int pw = img.w, ph = img.h;
+		const int x = piece._pos.x, y = piece._pos.y;
+
+		// Pieces keep their distance from the view edge they sit against,
+		// and otherwise stay at the same relative place along it
+		int dx, dy;
+		if (y < src.top) {
+			// On the bat
+			dx = batX + x - BAT_X0;
+			dy = batY - 8 + y;
+		} else if (x <= src.left)
+			dx = HUD_VIEW_IMG_X + (x - src.left);
+		else if (x + pw >= src.right - 4)
+			dx = viewR + (x - src.right);
+		else
+			dx = HUD_VIEW_IMG_X + (x + pw / 2 - src.left) * 2 - pw / 2;
+		if (y >= src.top)
+			dy = HUD_VIEW_IMG_Y + (y + ph / 2 - src.top) * 2 - ph / 2;
+
+		for (int yp = 0; yp < ph; ++yp) {
+			const int fy = dy + yp;
+			if (fy < 0 || fy >= BACKEND_HEIGHT)
+				continue;
+			const byte *s = (const byte *)img.getBasePtr(0, yp);
+			byte *d = (byte *)_frame.getBasePtr(0, fy);
+			const byte *m = (const byte *)_hudMask.getBasePtr(0, fy);
+			for (int xp = 0; xp < pw; ++xp) {
+				const int fx = dx + xp;
+				if (s[xp] && fx >= 0 && fx < BACKEND_WIDTH && !m[fx])
+					d[fx] = s[xp];
+			}
+		}
+	}
 }
 
 Common::Point Screen::mapMouse(const Common::Point &pt) const {
@@ -296,7 +384,7 @@ void Screen::refreshArtPalette() {
 	memcpy(_artPal, pal, PALETTE_SIZE);
 	_artColors.clear();
 
-	for (int s = 0; s < 8; ++s) {
+	for (int s = 0; s < TEXT_STYLES; ++s) {
 		_ts[s][0] = 0;
 		for (int c = 0; c < 3; ++c)
 			_ts[s][c + 1] = artColor(STYLE_RGB[s][c][0], STYLE_RGB[s][c][1], STYLE_RGB[s][c][2]);
@@ -350,10 +438,18 @@ void Screen::drawStone(const Common::Rect &r) {
 }
 
 void Screen::drawJewels(const Common::Rect &r) {
-	drawArt(ART_JEWEL, r.left, r.top);
-	drawArt(ART_JEWEL, r.right - 16, r.top);
-	drawArt(ART_JEWEL, r.left, r.bottom - 16);
-	drawArt(ART_JEWEL, r.right - 16, r.bottom - 16);
+	const Common::Point pts[4] = {
+		Common::Point(r.left, r.top), Common::Point(r.right - 16, r.top),
+		Common::Point(r.left, r.bottom - 16), Common::Point(r.right - 16, r.bottom - 16)
+	};
+	for (const Common::Point &pt : pts) {
+		// The art's last row and column are background picked up when it was
+		// cut out, so they're replaced with the bracket's dark edge
+		_hud.fillRect(Common::Rect(pt.x, pt.y, pt.x + 16, pt.y + 16), artColor(74, 64, 0));
+		drawArt(ART_JEWEL, pt.x, pt.y, 0, 0, 15, 15);
+		// Keep the enlarged view from being drawn over them
+		cover(Common::Rect(pt.x, pt.y, pt.x + 16, pt.y + 16));
+	}
 }
 
 void Screen::drawScroll(const Common::Rect &r) {
@@ -527,7 +623,7 @@ void Screen::drawHud() {
 		drawSpellInfo();
 	else if (_hudItemCharacter)
 		drawItemBreakdown();
-	else if (_hudCharacter && _vm->_mode == MODE_CHARACTER_INFO)
+	else if (_hudCharacter)
 		drawCharacterBreakdown();
 }
 
@@ -547,19 +643,26 @@ void Screen::drawPartyPanel() {
 		drawText(x0 + 5, y + 4, fitText(c._name, x1 - x0 - 24), TS_HEAD);
 		drawTextRight(x1 - 5, y + 4, Common::String::format("F%d", i + 1), TS_INK);
 
-		Condition cond = c.worstCondition();
-		if (cond == NO_CONDITION) {
-			drawText(x0 + 5, y + 12, fitText(Res.CLASS_NAMES[c._class], x1 - x0 - 10), TS_INK);
-		} else {
-			const char *name = c._sex == FEMALE ? Res.CONDITION_NAMES_F[cond] : Res.CONDITION_NAMES_M[cond];
-			drawText(x0 + 5, y + 12, fitText(name, x1 - x0 - 10), TS_BAD);
-		}
+		// Level, in blue once there is enough experience to train
+		const Common::String level = Common::String::format("Lv%u", c.getCurrentLevel());
+		const int levelW = textWidth(level);
+		drawTextRight(x1 - 5, y + 13, level, c.experienceToNextLevel() == 0 ? TS_BLUE : TS_INK);
 
-		int maxHp = c.getMaxHP(), maxSp = c.getMaxSP();
-		drawBar(Common::Rect(x0 + 5, y + 23, x1 - 41, y + 27), c._currentHp, maxHp, _barRed);
-		drawTextRight(x1 - 5, y + 21, Common::String::format("%d/%d", c._currentHp, maxHp), TS_INK);
-		drawBar(Common::Rect(x0 + 5, y + 33, x1 - 41, y + 37), c._currentSp, maxSp, _barBlue);
-		drawTextRight(x1 - 5, y + 31, Common::String::format("%d/%d", c._currentSp, maxSp), TS_INK);
+		// Class or condition, shortened with a full stop if it doesn't fit
+		Condition cond = c.worstCondition();
+		const int statusW = x1 - x0 - 15 - levelW;
+		Common::String status = cond == NO_CONDITION ? Res.CLASS_NAMES[c._class] :
+			(c._sex == FEMALE ? Res.CONDITION_NAMES_F[cond] : Res.CONDITION_NAMES_M[cond]);
+		if (textWidth(status) > statusW)
+			status = fitText(status, statusW - textWidth(".")) + ".";
+		drawText(x0 + 5, y + 13, status, cond == NO_CONDITION ? TS_INK : TS_BAD);
+
+		const int maxHp = c.getMaxHP(), maxSp = c.getMaxSP();
+		drawText(x0 + 5, y + 23, "HP", TS_HEAD);
+		drawTextRight(x1 - 5, y + 23, Common::String::format("%d/%d", c._currentHp, maxHp),
+			c._currentHp < maxHp / 4 ? TS_BAD : TS_INK);
+		drawText(x0 + 5, y + 33, "SP", TS_HEAD);
+		drawTextRight(x1 - 5, y + 33, Common::String::format("%d/%d", c._currentSp, maxSp), TS_INK);
 	}
 }
 

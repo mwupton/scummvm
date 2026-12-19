@@ -230,17 +230,16 @@ void Screen::drawHud() {
 			rx, y, 150, monster._hp * 4 < md._hp ? red : green);
 		y += 12;
 		if (targeted) {
-			const char *const names[] = { "Fire", "Elec", "Cold", "Pois", "Enrg", "Magc", "Phys" };
 			const int vals[] = { md._fireResistance, md._electricityResistance, md._coldResistance,
 				md._poisonResistance, md._energyResistance, md._magicResistance, md._phsyicalResistance };
 			font->drawString(&_hud, "Resist:", rx, y, 150, grey);
 			y += 12;
 			for (int r = 0; r < 7; r += 2) {
-				Common::String line = Common::String::format("%s %d%%", names[r], vals[r]);
-				font->drawString(&_hud, line, rx, y, 70, white);
+				drawElementIcon(pal, rx, y, r);
+				font->drawString(&_hud, Common::String::format("%d%%", vals[r]), rx + 12, y, 58, white);
 				if (r + 1 < 7) {
-					line = Common::String::format("%s %d%%", names[r + 1], vals[r + 1]);
-					font->drawString(&_hud, line, rx + 74, y, 70, white);
+					drawElementIcon(pal, rx + 74, y, r + 1);
+					font->drawString(&_hud, Common::String::format("%d%%", vals[r + 1]), rx + 86, y, 58, white);
 				}
 				y += 12;
 			}
@@ -263,6 +262,56 @@ void Screen::drawHud() {
 	_hud.frameRect(cast, grey);
 	font->drawString(&_hud, Common::String::format("Cast macro (Z) [%d]", (int)spells._macro.size()),
 		cast.left + 4, cast.top + 4, cast.width() - 8, spells._macro.empty() ? grey : white);
+}
+
+namespace {
+
+static const char *const ELEMENT_ICONS[7][9] = {
+	{ "....#....", "...##....", "...###..#", "..####.##", ".#oo#####", ".#ooo####", ".#oooo###", "..#ooo##.", "...####.." },
+	{ "....###..", "...###...", "..###....", ".#####oo.", "..oo###..", "....###..", "...###...", "..##o....", "..#o....." },
+	{ "....#....", ".#..#..#.", "..#.#.#..", "...###...", "#########", "...###...", "..#.#.#..", ".#..#..#.", "....#...." },
+	{ "....#....", "....#....", "...###...", "..#####..", ".###o###.", ".##oo###.", ".#######.", "..#####..", "...###..." },
+	{ "....#....", ".#..#..#.", "..#####..", "..#ooo#..", "###ooo###", "..#ooo#..", "..#####..", ".#..#..#.", "....#...." },
+	{ "....o....", "...#o#...", "...#o#...", ".###o###.", "ooooooooo", ".###o###.", "...#o#...", "...#o#...", "....o...." },
+	{ ".#######.", ".#ooooo#.", ".#ooooo#.", ".#ooooo#.", ".#ooooo#.", "..#ooo#..", "..#ooo#..", "...#o#...", "....#...." }
+};
+
+// Main and accent colours for each element icon
+static const byte ELEMENT_COLORS[7][6] = {
+	{ 240, 90, 20, 255, 220, 60 },		// Fire
+	{ 255, 230, 40, 255, 255, 255 },	// Electricity
+	{ 120, 200, 255, 230, 245, 255 },	// Cold
+	{ 70, 200, 60, 20, 110, 30 },		// Poison
+	{ 220, 80, 220, 255, 200, 255 },	// Energy
+	{ 130, 90, 240, 230, 220, 255 },	// Magic
+	{ 170, 170, 170, 110, 110, 110 }	// Physical
+};
+
+/**
+ * Returns the element index for a spell damage type name, or -1
+ */
+int elementFromName(const char *name) {
+	static const char *const NAMES[6] = { "Fire", "Electrical", "Cold", "Poison", "Energy", "Magic" };
+	for (int i = 0; i < 6; ++i)
+		if (!strcmp(name, NAMES[i]))
+			return i;
+	return -1;
+}
+
+} // End of anonymous namespace
+
+void Screen::drawElementIcon(const byte *pal, int x, int y, int elem) {
+	elem = CLIP(elem, 0, 6);
+	const byte *col = ELEMENT_COLORS[elem];
+	const byte main = nearestColor(pal, col[0], col[1], col[2]);
+	const byte accent = nearestColor(pal, col[3], col[4], col[5]);
+	for (int row = 0; row < 9; ++row) {
+		for (int cx = 0; cx < 9; ++cx) {
+			char ch = ELEMENT_ICONS[elem][row][cx];
+			if (ch != '.')
+				_hud.hLine(x + cx, y + row, x + cx, ch == 'o' ? accent : main);
+		}
+	}
 }
 
 void Screen::drawCharacterBreakdown(const byte *pal, const Graphics::Font *font) {
@@ -342,16 +391,16 @@ void Screen::drawCharacterBreakdown(const byte *pal, const Graphics::Font *font)
 	y += 12;
 	_hud.hLine(rx, y, BACKEND_WIDTH - 4, grey);
 	y += 4;
-	struct ResistRow { const char *name; const AttributePair *ap; int itemId; };
+	struct ResistRow { int elem; const AttributePair *ap; int itemId; };
 	const ResistRow rows[] = {
-		{ "Fire", &c._fireResistance, 11 }, { "Elec", &c._electricityResistance, 12 },
-		{ "Cold", &c._coldResistance, 13 }, { "Poison", &c._poisonResistance, 14 },
-		{ "Energy", &c._energyResistance, 15 }, { "Magic", &c._magicResistance, 16 }
+		{ 0, &c._fireResistance, 11 }, { 1, &c._electricityResistance, 12 },
+		{ 2, &c._coldResistance, 13 }, { 3, &c._poisonResistance, 14 },
+		{ 4, &c._energyResistance, 15 }, { 5, &c._magicResistance, 16 }
 	};
 	for (const ResistRow &r : rows) {
 		int item = c.itemScan(r.itemId);
 		int base = r.ap->_permanent, temp = r.ap->_temporary;
-		font->drawString(&_hud, r.name, rx, y, 44, white);
+		drawElementIcon(pal, rx + 2, y, r.elem);
 		font->drawString(&_hud, Common::String::format("%d", base), rx + 44, y, 26, white);
 		font->drawString(&_hud, item ? Common::String::format("%+d", item) : Common::String("-"), rx + 74, y, 26, item ? cyan : grey);
 		font->drawString(&_hud, temp ? Common::String::format("%+d", temp) : Common::String("-"), rx + 104, y, 26, temp ? green : grey);
@@ -547,7 +596,8 @@ void Screen::drawSpellInfo(const byte *pal, const Graphics::Font *font) {
 		font->drawString(&_hud, "Utility spell", rx, y, 156, green);
 		return;
 	}
-	font->drawString(&_hud, Common::String::format("Type:  %s", d->_type), rx, y, 156, orange);
+	font->drawString(&_hud, "Type:", rx, y, 40, orange);
+	drawElementIcon(pal, rx + 42, y, elementFromName(d->_type));
 	y += 12;
 	font->drawString(&_hud, Common::String::format("Range: %s", rangeName(d->_range)), rx, y, 156, white);
 	y += 12;
@@ -600,9 +650,9 @@ void Screen::drawItemCompare(const byte *pal, const Graphics::Font *font) {
 	font->drawString(&_hud, cur ? "If equipped, change vs. current item:" : "If equipped (nothing in that slot now):", x0, y, 312, yellow);
 	y += 13;
 
-	struct Row { Common::String text; int delta; };
+	struct Row { Common::String text; int delta; int elem; };
 	Common::Array<Row> rows;
-	auto add = [&](const Common::String &label, int delta, bool tenths = false) {
+	auto add = [&](const Common::String &label, int delta, bool tenths = false, int elem = -1) {
 		if (!delta)
 			return;
 		Common::String v = tenths ? Common::String::format("%+d.%d", delta / 10, ABS(delta) % 10)
@@ -612,6 +662,7 @@ void Screen::drawItemCompare(const byte *pal, const Graphics::Font *font) {
 		Row r;
 		r.text = Common::String::format("%s %s", label.c_str(), v.c_str());
 		r.delta = delta;
+		r.elem = elem;
 		rows.push_back(r);
 	};
 
@@ -619,11 +670,11 @@ void Screen::drawItemCompare(const byte *pal, const Graphics::Font *font) {
 		add("Avg dmg", a._avgDmgTenths - b._avgDmgTenths, true);
 		add("Hit %", a._hit - b._hit);
 		for (int e = 0; e < 6; ++e)
-			add(Common::String(Res.ELEMENTAL_NAMES[e]) + " dmg", a._elemDmg[e] - b._elemDmg[e]);
+			add("dmg", a._elemDmg[e] - b._elemDmg[e], false, e);
 	} else {
 		add("Armor", a._ac - b._ac);
 		for (int e = 0; e < 6; ++e)
-			add(Common::String(Res.ELEMENTAL_NAMES[e]) + " res", a._res[e] - b._res[e]);
+			add("res", a._res[e] - b._res[e], false, e);
 	}
 	for (int t = 0; t < 10; ++t)
 		add(Res.ATTRIBUTE_NAMES[t], a._attr[t] - b._attr[t]);
@@ -635,7 +686,12 @@ void Screen::drawItemCompare(const byte *pal, const Graphics::Font *font) {
 	int col = 0, y0 = y;
 	for (uint i = 0; i < rows.size(); ++i) {
 		int x = x0 + col * 104;
-		font->drawString(&_hud, rows[i].text, x, y, 102, rows[i].delta > 0 ? green : red);
+		if (rows[i].elem >= 0) {
+			drawElementIcon(pal, x, y, rows[i].elem);
+			font->drawString(&_hud, rows[i].text, x + 11, y, 91, rows[i].delta > 0 ? green : red);
+		} else {
+			font->drawString(&_hud, rows[i].text, x, y, 102, rows[i].delta > 0 ? green : red);
+		}
 		if (++col == 3) {
 			col = 0;
 			y += 11;
@@ -681,12 +737,12 @@ void Screen::drawItemBreakdown(const byte *pal, const Graphics::Font *font) {
 	y += 18;
 	font->drawString(&_hud, "Resistance modifiers", x, y, GAME_X - 8, cyan);
 	y += 12;
-	static const char *const RES_NAMES[6] = { "Fire", "Elec", "Cold", "Poison", "Energy", "Magic" };
 	any = false;
 	for (int r = 0; r < 6; ++r) {
 		int v = c.itemScan(11 + r);
 		if (v) {
-			font->drawString(&_hud, Common::String::format("%s %+d", RES_NAMES[r], v), x + 6, y, GAME_X - 12, green);
+			drawElementIcon(pal, x + 6, y, r);
+			font->drawString(&_hud, Common::String::format("%+d", v), x + 20, y, GAME_X - 26, green);
 			y += 12;
 			any = true;
 		}
@@ -737,9 +793,9 @@ void Screen::drawItemBreakdown(const byte *pal, const Graphics::Font *font) {
 	font->drawString(&_hud, "(attrib)", rx + 104, y, 50, grey);
 	y += 12;
 	if (!weapon->isBad() && weapon->_material < 37 && Res.ELEMENTAL_DAMAGE[weapon->_material] > 0) {
-		static const char *const ELEM[6] = { "Fire", "Elec", "Cold", "Poison", "Energy", "Magic" };
 		int e = (int)weapon->getElementalCategory();
-		font->drawString(&_hud, Common::String::format("+%d %s", Res.ELEMENTAL_DAMAGE[weapon->_material], ELEM[CLIP(e, 0, 5)]), rx, y, 100, orange);
+		drawElementIcon(pal, rx, y, CLIP(e, 0, 5));
+		font->drawString(&_hud, Common::String::format("+%d", Res.ELEMENTAL_DAMAGE[weapon->_material]), rx + 12, y, 88, orange);
 		font->drawString(&_hud, "(element)", rx + 104, y, 50, grey);
 		y += 12;
 	}
@@ -820,7 +876,12 @@ void Screen::drawBoostPreview(const byte *pal, const Graphics::Font *font) {
 	int x = 4, y = 6;
 	font->drawString(&_hud, "Permanent boost", x, y, GAME_X - 8, yellow);
 	y += 13;
-	font->drawString(&_hud, Common::String::format("%s %+d", permanentBoostName(_boostMode), _boostValue), x, y, GAME_X - 8, green);
+	if (_boostMode >= 52 && _boostMode <= 57) {
+		drawElementIcon(pal, x, y, _boostMode - 52);
+		font->drawString(&_hud, Common::String::format("Resist %+d", _boostValue), x + 12, y, GAME_X - 20, green);
+	} else {
+		font->drawString(&_hud, Common::String::format("%s %+d", permanentBoostName(_boostMode), _boostValue), x, y, GAME_X - 8, green);
+	}
 	y += 16;
 	font->drawString(&_hud, "Name", x, y, 50, grey);
 	font->drawString(&_hud, "Base", 64, y, 28, grey);

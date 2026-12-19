@@ -20,6 +20,7 @@
  */
 
 #include "common/file.h"
+#include "common/file.h"
 #include "mm/shared/utils/strings.h"
 #include "mm/xeen/xeen.h"
 #include "mm/xeen/debugger.h"
@@ -37,6 +38,7 @@ Debugger::Debugger(XeenEngine *vm) : GUI::Debugger(), _vm(vm),
 	registerCmd("gold", WRAP_METHOD(Debugger, cmdGold));
 	registerCmd("gems", WRAP_METHOD(Debugger, cmdGems));
 	registerCmd("map", WRAP_METHOD(Debugger, cmdMap));
+	registerCmd("scanboost", WRAP_METHOD(Debugger, cmdScanBoost));
 	registerCmd("pos", WRAP_METHOD(Debugger, cmdPos));
 	registerCmd("invincible", WRAP_METHOD(Debugger, cmdInvincible));
 	registerCmd("strength", WRAP_METHOD(Debugger, cmdSuperStrength));
@@ -256,6 +258,44 @@ bool Debugger::cmdLoadOriginal(int argc, const char **argv) {
 
 	intf.drawParty(true);
 	return false;
+}
+
+
+bool Debugger::cmdScanBoost(int argc, const char **argv) {
+	Map &map = *g_vm->_map;
+	Common::DumpFile df; df.open("/tmp/boost.txt");
+	for (int cc = 0; cc < 2; ++cc) {
+		map._loadCcNum = cc;
+		for (int id = 1; id < 120; ++id) {
+			map.load(id);
+			for (uint i = 0; i < map._events.size(); ++i) {
+				MazeEvent &e = map._events[i];
+				if (e._opcode < 0x0C || e._opcode > 0x0C) {
+					if (e._opcode != 0x1C && e._opcode != 0x1D && e._opcode != 0x26) continue;
+				}
+				EventParameters::Iterator p(e._parameters);
+				int modes[3]; uint32 v[3];
+				for (int k = 0; k < 3; ++k) {
+					modes[k] = p.readByte();
+					switch (modes[k]) { case 16: case 34: case 100: v[k]=p.readUint32LE(); break;
+					case 25: case 35: case 101: case 106: v[k]=p.readUint16LE(); break;
+					default: v[k]=p.readByte(); }
+				}
+				int gi = e._opcode == 0x1D ? 2 : 1;
+				if (!((modes[gi] >= 45 && modes[gi] <= 57) || modes[gi] == 64)) continue;
+				df.writeString(Common::String::format("CC%d map%d pos(%d,%d) dir%d give mode %d val %u line%d\n", cc, id, e._position.x, e._position.y, e._direction, modes[gi], v[gi], e._line));
+				for (uint j = 0; j < map._events.size(); ++j) {
+					MazeEvent &o = map._events[j];
+					if (o._position != e._position) continue;
+					df.writeString(Common::String::format("    line%d dir%d op%02x:", o._line, o._direction, o._opcode));
+					for (uint b = 0; b < o._parameters.size(); ++b) df.writeString(Common::String::format(" %d", o._parameters[b]));
+					df.writeString("\n");
+				}
+			}
+		}
+	}
+	df.close();
+	return true;
 }
 
 } // End of namespace Xeen

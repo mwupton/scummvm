@@ -68,6 +68,7 @@ private:
 	/**
 	 * Changes the party's position in the current map
 	 */
+	bool cmdScanBoost(int argc, const char **argv);
 	bool cmdPos(int argc, const char **argv);
 
 	/**

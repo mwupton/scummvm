@@ -88,6 +88,7 @@ void CharacterInfo::execute(int charIndex) {
 
 	Character *c = (oldMode != MODE_COMBAT) ? &party._activeParty[charIndex] : combat._combatParty[charIndex];
 	intf.highlightChar(charIndex);
+	_vm->_screen->_hudCharacter = c;
 	Window &w = windows[24];
 	w.open();
 
@@ -131,6 +132,7 @@ void CharacterInfo::execute(int charIndex) {
 			if (_buttonValue < (int)(oldMode == MODE_COMBAT ? combat._combatParty.size() : party._activeParty.size())) {
 				charIndex = _buttonValue;
 				c = (oldMode != MODE_COMBAT) ? &party._activeParty[charIndex] : combat._combatParty[charIndex];
+				_vm->_screen->_hudCharacter = c;
 
 				intf.highlightChar(_buttonValue);
 				redrawFlag = true;
@@ -236,6 +238,7 @@ void CharacterInfo::execute(int charIndex) {
 			_vm->_mode = oldMode;
 			_vm->_combat->_itemFlag = _vm->_mode == MODE_COMBAT;
 			c = ItemsDialog::show(_vm, c, ITEMMODE_CHAR_INFO);
+			_vm->_screen->_hudCharacter = c;
 
 			if (!c) {
 				party._stepped = true;
@@ -255,6 +258,7 @@ void CharacterInfo::execute(int charIndex) {
 
 	} while (!_vm->shouldExit());
 exit:
+	_vm->_screen->_hudCharacter = nullptr;
 	w.close();
 	intf.unhighlightChar();
 	_vm->_mode = oldMode;

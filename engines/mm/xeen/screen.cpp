@@ -167,6 +167,56 @@ void Screen::drawHud() {
 	}
 	if (!any)
 		font->drawString(&_hud, "None", rx, y, 140, grey);
+	y += 18;
+
+	// Monsters being fought: the targeted one is shown with full details
+	Combat &combat = *_vm->_combat;
+	Map &map = *_vm->_map;
+	bool header = false;
+	for (int idx = 0; idx < 3; ++idx) {
+		int monsterIdx = combat._attackMonsters[idx];
+		if (monsterIdx < 0 || monsterIdx >= (int)map._mobData._monsters.size())
+			continue;
+		MazeMonster &monster = map._mobData._monsters[monsterIdx];
+		if (!monster._monsterData)
+			continue;
+		MonsterStruct &md = *monster._monsterData;
+		bool targeted = monsterIdx == combat._monster2Attack;
+
+		if (!header) {
+			font->drawString(&_hud, "Monsters", rx, y, 140, white);
+			_hud.hLine(rx, y + 11, rx + 140, grey);
+			y += 16;
+			header = true;
+		}
+
+		font->drawString(&_hud, Common::String::format("%c%s", targeted ? '>' : ' ',
+			md._name.substr(0, 17).c_str()), rx - 6, y, 160, targeted ? yellow : white);
+		y += 12;
+		font->drawString(&_hud, Common::String::format("HP %d/%d  AC %d", monster._hp, md._hp, md._armorClass),
+			rx, y, 150, monster._hp * 4 < md._hp ? red : green);
+		y += 12;
+		if (targeted) {
+			const char *const names[] = { "Fire", "Elec", "Cold", "Pois", "Enrg", "Magc", "Phys" };
+			const int vals[] = { md._fireResistance, md._electricityResistance, md._coldResistance,
+				md._poisonResistance, md._energyResistance, md._magicResistance, md._phsyicalResistance };
+			font->drawString(&_hud, "Resist:", rx, y, 150, grey);
+			y += 12;
+			for (int r = 0; r < 7; r += 2) {
+				Common::String line = Common::String::format("%s %d%%", names[r], vals[r]);
+				font->drawString(&_hud, line, rx, y, 70, white);
+				if (r + 1 < 7) {
+					line = Common::String::format("%s %d%%", names[r + 1], vals[r + 1]);
+					font->drawString(&_hud, line, rx + 74, y, 70, white);
+				}
+				y += 12;
+			}
+			font->drawString(&_hud, Common::String::format("Dmg %dx%d  Spd %d", md._strikes,
+				md._dmgPerStrike, md._speed), rx, y, 150, grey);
+			y += 12;
+		}
+		y += 4;
+	}
 }
 
 void Screen::loadPalette(const Common::Path &name) {

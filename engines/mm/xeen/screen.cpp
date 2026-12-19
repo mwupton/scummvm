@@ -25,6 +25,8 @@
 #include "mm/xeen/screen.h"
 #include "mm/xeen/resources.h"
 #include "mm/xeen/window.h"
+#include "graphics/font.h"
+#include "graphics/fontman.h"
 #include "mm/xeen/xeen.h"
 
 namespace MM {
@@ -32,9 +34,139 @@ namespace Xeen {
 
 Screen::Screen(XeenEngine *vm) : _vm(vm) {
 	_fadeIn = false;
+	_hudLastUpdate = 0;
 	create(SCREEN_WIDTH, SCREEN_HEIGHT);
+	_hud.create(BACKEND_WIDTH, BACKEND_HEIGHT);
 	Common::fill(&_tempPalette[0], &_tempPalette[PALETTE_SIZE], 0);
 	Common::fill(&_mainPalette[0], &_mainPalette[PALETTE_SIZE], 0);
+}
+
+void Screen::update() {
+	_dirtyRects.merge();
+
+	uint32 now = g_system->getMillis();
+	if (now - _hudLastUpdate >= 100 || now < _hudLastUpdate) {
+		_hudLastUpdate = now;
+		drawHud();
+		const Common::Rect leftR(0, 0, GAME_X, BACKEND_HEIGHT);
+		const Common::Rect rightR(GAME_X + SCREEN_WIDTH, 0, BACKEND_WIDTH, BACKEND_HEIGHT);
+		const Common::Rect topR(GAME_X, 0, GAME_X + SCREEN_WIDTH, GAME_Y);
+		const Common::Rect botR(GAME_X, GAME_Y + SCREEN_HEIGHT, GAME_X + SCREEN_WIDTH, BACKEND_HEIGHT);
+		const Common::Rect *rects[4] = { &leftR, &rightR, &topR, &botR };
+		for (int i = 0; i < 4; ++i)
+			g_system->copyRectToScreen(_hud.getBasePtr(rects[i]->left, rects[i]->top),
+				_hud.pitch, rects[i]->left, rects[i]->top, rects[i]->width(), rects[i]->height());
+	}
+
+	for (Graphics::DirtyRectList::const_iterator i = _dirtyRects.begin(); i != _dirtyRects.end(); ++i) {
+		const Common::Rect &r = *i;
+		g_system->copyRectToScreen(getBasePtr(r.left, r.top), pitch,
+			r.left + GAME_X, r.top + GAME_Y, r.width(), r.height());
+	}
+
+	updateScreen();
+	_dirtyRects.clear();
+}
+
+byte Screen::nearestColor(const byte *pal, int r, int g, int b) const {
+	int best = 0, bestDist = 0x7fffffff;
+	for (int i = 0; i < PALETTE_COUNT; ++i) {
+		int dr = pal[i * 3] - r, dg = pal[i * 3 + 1] - g, db = pal[i * 3 + 2] - b;
+		int dist = dr * dr + dg * dg + db * db;
+		if (dist < bestDist) {
+			bestDist = dist;
+			best = i;
+		}
+	}
+	return best;
+}
+
+void Screen::drawHud() {
+	byte pal[PALETTE_SIZE];
+	g_system->getPaletteManager()->grabPalette(pal, 0, PALETTE_COUNT);
+	const byte black = nearestColor(pal, 0, 0, 0);
+	_hud.clear(black);
+
+	if (_vm->_mode == MODE_STARTUP || _vm->_gameMode == GMODE_MENU || _vm->_gameMode == GMODE_STARTUP || !_vm->_party || _vm->_party->_activeParty.empty())
+		return;
+
+	const Graphics::Font *font = FontMan.getFontByUsage(Graphics::FontManager::kConsoleFont);
+	if (!font)
+		return;
+
+	const byte white = nearestColor(pal, 255, 255, 255);
+	const byte grey = nearestColor(pal, 120, 120, 120);
+	const byte red = nearestColor(pal, 220, 40, 40);
+	const byte blue = nearestColor(pal, 60, 100, 240);
+	const byte yellow = nearestColor(pal, 255, 220, 60);
+	const byte green = nearestColor(pal, 60, 220, 60);
+	const byte dim = nearestColor(pal, 50, 50, 50);
+
+	Party &party = *_vm->_party;
+
+	// Left panel: party vitals, one block per party member
+	const int blockH = BACKEND_HEIGHT / 6;
+	for (uint i = 0; i < party._activeParty.size() && i < 6; ++i) {
+		Character &c = party._activeParty[i];
+		int y = i * blockH + 4;
+		Common::String name = c._name.substr(0, 17);
+		font->drawString(&_hud, name, 6, y, GAME_X - 12, white);
+
+		int maxHp = MAX(c.getMaxHP(), 1), maxSp = MAX(c.getMaxSP(), 1);
+		int hp = CLIP(c._currentHp, 0, maxHp), sp = CLIP(c._currentSp, 0, maxSp);
+
+		Common::String s = Common::String::format("HP %d/%d", c._currentHp, c.getMaxHP());
+		font->drawString(&_hud, s, 6, y + 12, GAME_X - 12, yellow);
+		_hud.fillRect(Common::Rect(6, y + 24, GAME_X - 6, y + 31), dim);
+		_hud.fillRect(Common::Rect(6, y + 24, 6 + (GAME_X - 12) * hp / maxHp, y + 31),
+			hp * 4 < maxHp ? red : green);
+
+		s = Common::String::format("SP %d/%d", c._currentSp, c.getMaxSP());
+		font->drawString(&_hud, s, 6, y + 33, GAME_X - 12, blue);
+		_hud.fillRect(Common::Rect(6, y + 45, GAME_X - 6, y + 52), dim);
+		_hud.fillRect(Common::Rect(6, y + 45, 6 + (GAME_X - 12) * sp / maxSp, y + 52), blue);
+
+		_hud.hLine(0, (i + 1) * blockH - 1, GAME_X - 1, grey);
+	}
+
+	// Right panel: party resources and active effects
+	const int rx = GAME_X + SCREEN_WIDTH + 8;
+	int y = 6;
+	Common::String s = Common::String::format("Gold  %u", party._gold);
+	font->drawString(&_hud, s, rx, y, 140, yellow); y += 12;
+	s = Common::String::format("Gems  %u", party._gems);
+	font->drawString(&_hud, s, rx, y, 140, white); y += 12;
+	s = Common::String::format("Food  %u", party._food);
+	font->drawString(&_hud, s, rx, y, 140, white); y += 12;
+	s = Common::String::format("Day   %d", party._day);
+	font->drawString(&_hud, s, rx, y, 140, white); y += 12;
+	static const char *const DIRS[4] = { "North", "East", "South", "West" };
+	s = Common::String::format("Map %d  (%d,%d) %s", party._mazeId, party._mazePosition.x,
+		party._mazePosition.y, DIRS[(int)party._mazeDirection & 3]);
+	font->drawString(&_hud, s, rx, y, 150, grey); y += 20;
+
+	font->drawString(&_hud, "Active effects", rx, y, 140, white);
+	_hud.hLine(rx, y + 11, rx + 140, grey);
+	y += 16;
+	struct Effect { const char *name; int value; };
+	const Effect effects[] = {
+		{ "Bless", party._blessed }, { "Power Shield", party._powerShield },
+		{ "Holy Bonus", party._holyBonus }, { "Heroism", party._heroism },
+		{ "Levitate", party._levitateCount }, { "Light", party._lightCount },
+		{ "Wizard Eye", party._wizardEyeActive }, { "Clairvoyance", party._clairvoyanceActive },
+		{ "Walk on Water", party._walkOnWaterActive }
+	};
+	bool any = false;
+	for (const Effect &e : effects) {
+		if (!e.value)
+			continue;
+		any = true;
+		s = e.value > 1 ? Common::String::format("%s (%d)", e.name, e.value) : Common::String(e.name);
+		font->drawString(&_hud, s, rx, y, 150, green);
+		y += 12;
+	}
+	if (!any)
+		font->drawString(&_hud, "None", rx, y, 140, grey);
 }
 
 void Screen::loadPalette(const Common::Path &name) {

@@ -32,6 +32,12 @@ namespace Xeen {
 
 #define SCREEN_WIDTH 320
 #define SCREEN_HEIGHT 200
+// The backend surface is 16:9. The original 320x200 game screen is centered
+// within it, and the surrounding space is used for extra information panels
+#define BACKEND_WIDTH 640
+#define BACKEND_HEIGHT 360
+#define GAME_X ((BACKEND_WIDTH - SCREEN_WIDTH) / 2)
+#define GAME_Y ((BACKEND_HEIGHT - SCREEN_HEIGHT) / 2)
 #define PALETTE_COUNT 256
 #define PALETTE_SIZE (256 * 3)
 
@@ -56,6 +62,14 @@ private:
 	void updatePalette();
 
 	void updatePalette(const byte *pal, int start, int count16);
+
+	/**
+	 * Information panel rendering in the area surrounding the game screen
+	 */
+	Graphics::ManagedSurface _hud;
+	uint32 _hudLastUpdate;
+	byte nearestColor(const byte *pal, int r, int g, int b) const;
+	void drawHud();
 public:
 	Screen(XeenEngine *vm);
 	~Screen() override {
@@ -68,6 +82,12 @@ public:
 	void addDirtyRect(const Common::Rect &r) override {
 		Graphics::Screen::addDirtyRect(r);
 	}
+
+	/**
+	 * Copies the game screen to the 16:9 backend surface, and draws
+	 * the information panels around it
+	 */
+	void update() override;
 
 	/**
 	 * Load a palette resource into the temporary palette

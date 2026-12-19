@@ -367,6 +367,7 @@ include $(srcdir)/rules.mk
 # Detection objects
 DETECT_OBJS += $(MODULE)/detection.o
 
-# The bundled xBRZ scaler is written in C++17
-$(MODULE)/xeen/xbrz/xbrz.o: CXXFLAGS += -std=gnu++17
+# The bundled xBRZ scaler is written in C++17, and reads one kernel struct
+# through another, so it must not assume strict aliasing
+$(MODULE)/xeen/xbrz/xbrz.o: CXXFLAGS += -std=gnu++17 -fno-strict-aliasing
 $(MODULE)/xeen/xbrz/xbrz_scale.o: CXXFLAGS += -std=gnu++17

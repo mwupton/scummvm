@@ -180,6 +180,19 @@ struct VisitedPlace {
 	VisitedPlace() : _ccNum(0), _mazeId(0), _direction(0) {}
 };
 
+/**
+ * A clue or message the party has read, for the journal
+ */
+struct JournalEntry {
+	int _ccNum;
+	int _mazeId;
+	Common::String _place;
+	Common::String _title;
+	Common::String _text;
+
+	JournalEntry() : _ccNum(0), _mazeId(0) {}
+};
+
 class Party {
 	friend class Character;
 	friend class InventoryItems;
@@ -290,6 +303,22 @@ public:
 	 * Records the current map as visited, if it hasn't been already
 	 */
 	void noteVisitedPlace();
+
+	/**
+	 * Journal of clues and messages the party has read
+	 */
+	Common::Array<JournalEntry> _journal;
+
+	/**
+	 * Adds a message to the journal, if it isn't already there. Display
+	 * formatting codes are removed from the text.
+	 */
+	void addJournalEntry(const Common::String &title, const Common::String &text);
+
+	/**
+	 * Synchronizes the journal. Stored after the visited places in savegames.
+	 */
+	void synchronizeJournal(Common::Serializer &s);
 
 	/**
 	 * Synchronizes the visited places list. Stored after the character data

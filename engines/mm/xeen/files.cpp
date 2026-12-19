@@ -159,6 +159,10 @@ void SaveArchive::loadParty() {
 	_party->_visitedPlaces.clear();
 	if (chr->pos() < chr->size())
 		_party->synchronizeVisitedPlaces(sChr);
+	// And the journal
+	_party->_journal.clear();
+	if (chr->pos() < chr->size())
+		_party->synchronizeJournal(sChr);
 	delete chr;
 
 	Common::SeekableReadStream *pty = createReadStreamForMember("maze.pty");
@@ -207,6 +211,7 @@ void SaveArchive::save(Common::WriteStream &s) {
 	_party->_roster.synchronize(sChr);
 	_party->_roster.synchronizeExtraItems(sChr);
 	_party->synchronizeVisitedPlaces(sChr);
+	_party->synchronizeJournal(sChr);
 	chr.finalize();
 
 	OutFile pty("maze.pty", this);

@@ -32,6 +32,7 @@
 #include "mm/xeen/dialogs/dialogs_quests.h"
 #include "mm/xeen/dialogs/dialogs_quick_ref.h"
 #include "mm/xeen/dialogs/dialogs_spells.h"
+#include "mm/xeen/dialogs/dialogs_journal.h"
 #include "mm/xeen/dialogs/dialogs_teleport.h"
 #include "mm/xeen/resources.h"
 #include "mm/xeen/xeen.h"
@@ -698,6 +699,12 @@ void Interface::perform() {
 		chargeStep();
 		doStepCode();
 		drawParty(true);
+		break;
+
+	case Common::KEYCODE_j:
+		// Show the journal of clues and quest items
+		if (_vm->_mode == MODE_INTERACTIVE)
+			JournalDialog::show(_vm);
 		break;
 
 	case Common::KEYCODE_t:

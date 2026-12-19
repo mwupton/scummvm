@@ -32,6 +32,8 @@ namespace MM {
 namespace Xeen {
 
 #define INV_ITEMS_TOTAL 9
+#define INV_PAGES 2
+#define CHAR_ITEMS_TOTAL (INV_ITEMS_TOTAL * INV_PAGES)
 
 class XeenEngine;
 class Character;

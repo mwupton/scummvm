@@ -402,7 +402,7 @@ void Combat::doCharDamage(Character &c, int charNum, int monsterDataIndex) {
 			sound.playFX(28);
 			break;
 		case SA_BREAKWEAPON:
-			for (int idx = 0; idx < INV_ITEMS_TOTAL; ++idx) {
+			for (int idx = 0; idx < CHAR_ITEMS_TOTAL; ++idx) {
 				XeenItem &weapon = c._weapons[idx];
 				if (weapon._id < XEEN_SLAYER_SWORD && weapon._id != 0 && weapon._frame != 0) {
 					weapon._state._broken = true;
@@ -1354,7 +1354,7 @@ void Combat::attack(Character &c, RangeType rangeType) {
 				damage += getMonsterDamage(c);
 		}
 
-		for (int itemIndex = 0; itemIndex < INV_ITEMS_TOTAL; ++itemIndex) {
+		for (int itemIndex = 0; itemIndex < CHAR_ITEMS_TOTAL; ++itemIndex) {
 			XeenItem &weapon = c._weapons[itemIndex];
 			if (weapon.isEquipped()) {
 				switch (weapon._state._counter) {
@@ -1689,7 +1689,7 @@ void Combat::getWeaponDamage(Character &c, RangeType rangeType) {
 	_hitChanceBonus = 0;
 	_weaponElemMaterial = 0;
 
-	for (int idx = 0; idx < INV_ITEMS_TOTAL; ++idx) {
+	for (int idx = 0; idx < CHAR_ITEMS_TOTAL; ++idx) {
 		XeenItem &weapon = c._weapons[idx];
 		bool flag;
 		if (rangeType != RT_SINGLE) {

@@ -150,6 +150,11 @@ void SaveArchive::loadParty() {
 	Common::SeekableReadStream *chr = createReadStreamForMember("maze.chr");
 	Common::Serializer sChr(chr, nullptr);
 	_party->_roster.synchronize(sChr);
+	// Extra backpack pages are stored after the original character data
+	if (chr->pos() < chr->size())
+		_party->_roster.synchronizeExtraItems(sChr);
+	else
+		_party->_roster.clearExtraItems();
 	delete chr;
 
 	Common::SeekableReadStream *pty = createReadStreamForMember("maze.pty");
@@ -196,6 +201,7 @@ void SaveArchive::save(Common::WriteStream &s) {
 	OutFile chr("maze.chr", this);
 	XeenSerializer sChr(nullptr, &chr);
 	_party->_roster.synchronize(sChr);
+	_party->_roster.synchronizeExtraItems(sChr);
 	chr.finalize();
 
 	OutFile pty("maze.pty", this);

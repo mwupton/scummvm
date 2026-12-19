@@ -88,28 +88,26 @@ void EventsManager::pollEvents() {
 				addEvent(event.kbd);
 			break;
 		case Common::EVENT_MOUSEMOVE:
-			_mousePos = event.mouse - Common::Point(GAME_X, GAME_Y);
+			_mousePos = _vm->_screen->mapMouse(event.mouse);
 #ifdef USE_TTS
 			_vm->_mouseMoved = true;
 #endif
 			break;
 		case Common::EVENT_LBUTTONDOWN:
 			if (_vm->_mode == MODE_INTERACTIVE) {
-				// Spell macro buttons in the side panel
-				if (Common::Rect(MACRO_RECORD_BUTTON).contains(event.mouse)) {
-					addEvent(Common::KeyState(Common::KEYCODE_z, 'Z', Common::KBD_SHIFT));
-					return;
-				} else if (Common::Rect(MACRO_CAST_BUTTON).contains(event.mouse)) {
-					addEvent(Common::KeyState(Common::KEYCODE_z, 'z', 0));
+				// Extra action buttons in the bottom bar
+				Common::KeyState key;
+				if (_vm->_screen->hudButtonAt(event.mouse, key)) {
+					addEvent(key);
 					return;
 				}
 			}
-			_mousePos = event.mouse - Common::Point(GAME_X, GAME_Y);
+			_mousePos = _vm->_screen->mapMouse(event.mouse);
 			_mousePressed = true;
 			addEvent(true, false);
 			return;
 		case Common::EVENT_RBUTTONDOWN:
-			_mousePos = event.mouse - Common::Point(GAME_X, GAME_Y);
+			_mousePos = _vm->_screen->mapMouse(event.mouse);
 			_mousePressed = true;
 			addEvent(false, true);
 			return;

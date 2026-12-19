@@ -79,6 +79,23 @@ public:
 	 * Called when a window has been closed
 	 */
 	void windowClosed(Window *win);
+
+	/**
+	 * Returns the currently open windows, oldest first
+	 */
+	const Common::Array<Window *> &getStack() const {
+		return _windowStack;
+	}
+
+	/**
+	 * Returns the index of a window, or -1
+	 */
+	int indexOf(const Window *win) const {
+		for (uint i = 0; i < _windows.size(); ++i)
+			if (&_windows[i] == win)
+				return i;
+		return -1;
+	}
 };
 
 class Window : public FontSurface {

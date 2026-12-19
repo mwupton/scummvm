@@ -23,9 +23,11 @@
 #define XEEN_SCREEN_H
 
 #include "common/rect.h"
+#include "graphics/font.h"
 #include "graphics/screen.h"
 #include "mm/xeen/font.h"
 #include "mm/xeen/sprites.h"
+#include "mm/xeen/character.h"
 
 namespace MM {
 namespace Xeen {
@@ -70,7 +72,16 @@ private:
 	uint32 _hudLastUpdate;
 	byte nearestColor(const byte *pal, int r, int g, int b) const;
 	void drawHud();
+	void drawSpellInfo(const byte *pal, const Graphics::Font *font);
 public:
+	/**
+	 * Details for the spell casting dialog. When _hudSpellCaster is set the side
+	 * panels show the damage type, range and level-scaled damage of the spells
+	 */
+	const Character *_hudSpellCaster;
+	Common::Array<int> _hudSpellIds;
+	int _hudSpellSelected;
+
 	Screen(XeenEngine *vm);
 	~Screen() override {
 	}

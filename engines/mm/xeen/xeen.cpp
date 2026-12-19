@@ -119,8 +119,7 @@ bool XeenEngine::initialize() {
 	_windows = new Windows();
 
 	// Set graphics mode
-	initGraphics(BACKEND_WIDTH, BACKEND_HEIGHT);
-	g_system->fillScreen(0);
+	_screen->initBackend();
 
 	// Setup mixer
 	syncSoundSettings();

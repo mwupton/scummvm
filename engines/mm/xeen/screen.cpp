@@ -20,6 +20,9 @@
  */
 
 #include "common/system.h"
+#include "common/config-manager.h"
+#include "engines/util.h"
+#include "graphics/cursorman.h"
 #include "graphics/paletteman.h"
 #include "graphics/surface.h"
 #include "mm/xeen/screen.h"
@@ -30,6 +33,7 @@
 #include "mm/xeen/xeen.h"
 #include "mm/xeen/spells.h"
 #include "mm/xeen/hud_art.h"
+#include "mm/xeen/xbrz/xbrz_scale.h"
 
 namespace MM {
 namespace Xeen {
@@ -114,6 +118,13 @@ Screen::Screen(XeenEngine *vm) : _vm(vm) {
 	_boostValue = 0;
 	_baseCacheValid = false;
 	_layoutActive = false;
+	_hd = false;
+	_palChanged = true;
+	_viewScaledValid = false;
+	_cursorSet = false;
+	Common::fill(&_curPal[0], &_curPal[PALETTE_SIZE], 0);
+	Common::fill(&_viewKeyPal[0], &_viewKeyPal[PALETTE_SIZE], 0);
+	Common::fill(&_palColors[0], &_palColors[PALETTE_COUNT], 0);
 	Common::fill(&_boostBefore[0], &_boostBefore[6], 0);
 	Common::fill(&_artPal[0], &_artPal[PALETTE_SIZE], 0);
 	Common::fill(&_ts[0][0], &_ts[0][0] + sizeof(_ts), 0);
@@ -155,6 +166,21 @@ void Screen::update() {
 	bool fullScreen;
 	bool wanted = layoutWanted(fullScreen);
 
+	if (!wanted && _hd) {
+		// Original screen centered, as for the menus and full-screen displays
+		if (_layoutActive) {
+			_frame.clear(0);
+			_layoutActive = false;
+			_hudLastUpdate = 0;
+		}
+		_overlays.clear();
+		_frame.blitFrom(*this, Common::Point(GAME_X, GAME_Y));
+		present();
+		updateScreen();
+		_dirtyRects.clear();
+		return;
+	}
+
 	if (!wanted) {
 		// Original screen centered, as for the menus and full-screen displays
 		if (_layoutActive || !_frame.getPixels()) {
@@ -182,7 +208,10 @@ void Screen::update() {
 	}
 
 	composeFrame();
-	g_system->copyRectToScreen(_frame.getPixels(), _frame.pitch, 0, 0, BACKEND_WIDTH, BACKEND_HEIGHT);
+	if (_hd)
+		present();
+	else
+		g_system->copyRectToScreen(_frame.getPixels(), _frame.pitch, 0, 0, BACKEND_WIDTH, BACKEND_HEIGHT);
 	updateScreen();
 	_dirtyRects.clear();
 }
@@ -229,7 +258,201 @@ void Screen::composeFrame() {
 		_frame.blitFrom(*this, r, Common::Point(HUD_DIALOG_X + r.left, HUD_DIALOG_Y + r.top));
 }
 
-Common::Point Screen::mapMouse(const Common::Point &pt) const {
+void Screen::initBackend() {
+	// The smooth 3D view can be turned off with xeen_hd_view=false in the
+	// game's section of scummvm.ini. It is off by default on ARM boards such
+	// as the Raspberry Pi, where scaling every frame is slow
+#if defined(__arm__) || defined(__aarch64__)
+	const bool hdDefault = false;
+#else
+	const bool hdDefault = true;
+#endif
+	bool wantHd = ConfMan.hasKey("xeen_hd_view") ? ConfMan.getBool("xeen_hd_view") : hdDefault;
+
+	_hd = false;
+	if (wantHd) {
+		// True colour if the backend has it, otherwise high colour
+		Common::List<Graphics::PixelFormat> formats = g_system->getSupportedFormats();
+		const Graphics::PixelFormat *best = nullptr;
+		for (const Graphics::PixelFormat &fmt : formats) {
+			if (fmt.bytesPerPixel == 4 && (!best || best->bytesPerPixel != 4))
+				best = &fmt;
+			else if (fmt.bytesPerPixel == 2 && !best)
+				best = &fmt;
+		}
+		if (best) {
+			const Graphics::PixelFormat fmt = *best;
+			initGraphics(HD_WIDTH, HD_HEIGHT, &fmt);
+			if (g_system->getScreenFormat() == fmt && g_system->getWidth() == HD_WIDTH) {
+				_hd = true;
+				_outFormat = fmt;
+			}
+		}
+	}
+
+	debug(1, "Xeen display: %s", _hd ? _outFormat.toString().c_str() : "standard");
+	if (_hd) {
+		_out.create(HD_WIDTH, HD_HEIGHT, _outFormat);
+		_out.fillRect(Common::Rect(0, 0, HD_WIDTH, HD_HEIGHT), _outFormat.RGBToColor(0, 0, 0));
+		_viewKey.resize(HUD_VIEW_SRC.width() * HUD_VIEW_SRC.height());
+		_viewRgb.resize(_viewKey.size());
+		_viewScaled.resize(_viewKey.size() * HD_VIEW_SCALE * HD_VIEW_SCALE);
+	} else {
+		initGraphics(BACKEND_WIDTH, BACKEND_HEIGHT);
+	}
+	g_system->fillScreen(0);
+}
+
+void Screen::getPalette(byte palette[PALETTE_SIZE]) {
+	if (_hd)
+		memcpy(palette, _curPal, PALETTE_SIZE);
+	else
+		g_system->getPaletteManager()->grabPalette(palette, 0, PALETTE_COUNT);
+}
+
+void Screen::setCursor(const Graphics::ManagedSurface &cursor) {
+	_cursor.copyFrom(cursor);
+	_cursorSet = true;
+	applyCursor();
+}
+
+void Screen::applyCursor() {
+	if (!_cursorSet)
+		return;
+	if (!_hd) {
+		CursorMan.replaceCursor(_cursor, 0, 0, 0);
+		return;
+	}
+
+	// Doubled in size to match the rest of the display, in true colour
+	const uint32 key = _outFormat.ARGBToColor(0, 255, 0, 255);
+	Graphics::ManagedSurface big(_cursor.w * HD_SCALE, _cursor.h * HD_SCALE, _outFormat);
+	for (int y = 0; y < big.h; ++y) {
+		const byte *src = (const byte *)_cursor.getBasePtr(0, y / HD_SCALE);
+		for (int x = 0; x < big.w; ++x) {
+			byte c = src[x / HD_SCALE];
+			big.setPixel(x, y, c ? _palColors[c] : key);
+		}
+	}
+	CursorMan.replaceCursor(big.rawSurface(), 0, 0, key);
+}
+
+Common::Point Screen::framePos(const Common::Point &pt) const {
+	if (_hd)
+		return Common::Point(pt.x / HD_SCALE, pt.y / HD_SCALE);
+	return pt;
+}
+
+namespace {
+
+template<typename T>
+void enlargeFrame(const Graphics::ManagedSurface &frame, Graphics::Surface &out, const uint32 *colors) {
+	for (int y = 0; y < BACKEND_HEIGHT; ++y) {
+		const byte *src = (const byte *)frame.getBasePtr(0, y);
+		T *dest = (T *)out.getBasePtr(0, y * HD_SCALE);
+		for (int x = 0; x < BACKEND_WIDTH; ++x) {
+			const T c = (T)colors[src[x]];
+			for (int i = 0; i < HD_SCALE; ++i)
+				dest[x * HD_SCALE + i] = c;
+		}
+		for (int i = 1; i < HD_SCALE; ++i)
+			memcpy(out.getBasePtr(0, y * HD_SCALE + i), dest, HD_WIDTH * sizeof(T));
+	}
+}
+
+template<typename T>
+void copyBlock(const uint32 *src, int srcPitch, Graphics::Surface &out, int x, int y) {
+	for (int j = 0; j < HD_SCALE; ++j) {
+		T *d = (T *)out.getBasePtr(x, y + j);
+		for (int i = 0; i < HD_SCALE; ++i)
+			d[i] = (T)src[j * srcPitch + i];
+	}
+}
+
+} // End of anonymous namespace
+
+void Screen::present() {
+	if (_palChanged) {
+		for (int i = 0; i < PALETTE_COUNT; ++i)
+			_palColors[i] = _outFormat.RGBToColor(_curPal[i * 3], _curPal[i * 3 + 1], _curPal[i * 3 + 2]);
+		_palChanged = false;
+		applyCursor();
+	}
+
+	// Everything enlarged
+	if (_outFormat.bytesPerPixel == 4)
+		enlargeFrame<uint32>(_frame, _out, _palColors);
+	else
+		enlargeFrame<uint16>(_frame, _out, _palColors);
+
+	// The 3D view smoothly scaled, where it is visible
+	if (_layoutActive)
+		presentView();
+
+	g_system->copyRectToScreen(_out.getPixels(), _out.pitch, 0, 0, HD_WIDTH, HD_HEIGHT);
+}
+
+void Screen::presentView() {
+	const Common::Rect src = HUD_VIEW_SRC;
+	const int sw = src.width(), sh = src.height();
+
+	// Only scale again when the view or the palette changed
+	bool changed = !_viewScaledValid || memcmp(_viewKeyPal, _curPal, PALETTE_SIZE) != 0;
+	for (int y = 0; y < sh; ++y) {
+		const byte *s = (const byte *)_comp.getBasePtr(src.left, src.top + y);
+		byte *k = &_viewKey[y * sw];
+		if (changed || memcmp(k, s, sw)) {
+			changed = true;
+			memcpy(k, s, sw);
+		}
+	}
+
+	if (changed) {
+		memcpy(_viewKeyPal, _curPal, PALETTE_SIZE);
+		for (int i = 0; i < sw * sh; ++i) {
+			const byte *rgb = &_curPal[_viewKey[i] * 3];
+			_viewRgb[i] = (rgb[0] << 16) | (rgb[1] << 8) | rgb[2];
+		}
+		xbrzScale(HD_VIEW_SCALE, &_viewRgb[0], &_viewScaled[0], sw, sh);
+		for (uint i = 0; i < _viewScaled.size(); ++i) {
+			uint32 c = _viewScaled[i];
+			_viewScaled[i] = _outFormat.RGBToColor((c >> 16) & 0xff, (c >> 8) & 0xff, c & 0xff);
+		}
+		_viewScaledValid = true;
+	}
+
+	// Copy it in, except where panels or dialogs cover it
+	const int vw = sw * 2, vh = sh * 2;
+	const int outW = sw * HD_VIEW_SCALE;
+	for (int fy = 0; fy < vh; ++fy) {
+		const int frameY = HUD_VIEW_IMG_Y + fy;
+		const byte *m = (const byte *)_hudMask.getBasePtr(HUD_VIEW_IMG_X, frameY);
+		for (int fx = 0; fx < vw; ++fx) {
+			if (m[fx])
+				continue;
+			const int frameX = HUD_VIEW_IMG_X + fx;
+			bool covered = false;
+			for (const Common::Rect &r : _overlays) {
+				if (frameX >= HUD_DIALOG_X + r.left && frameX < HUD_DIALOG_X + r.right &&
+						frameY >= HUD_DIALOG_Y + r.top && frameY < HUD_DIALOG_Y + r.bottom) {
+					covered = true;
+					break;
+				}
+			}
+			if (covered)
+				continue;
+
+			const uint32 *s = &_viewScaled[(fy * HD_SCALE) * outW + fx * HD_SCALE];
+			if (_outFormat.bytesPerPixel == 4)
+				copyBlock<uint32>(s, outW, _out, frameX * HD_SCALE, frameY * HD_SCALE);
+			else
+				copyBlock<uint16>(s, outW, _out, frameX * HD_SCALE, frameY * HD_SCALE);
+		}
+	}
+}
+
+Common::Point Screen::mapMouse(const Common::Point &backendPt) const {
+	const Common::Point pt = framePos(backendPt);
 	if (!_layoutActive)
 		return pt - Common::Point(GAME_X, GAME_Y);
 
@@ -262,9 +485,10 @@ Common::Point Screen::mapMouse(const Common::Point &pt) const {
 	return Common::Point(-100, -100);
 }
 
-bool Screen::hudButtonAt(const Common::Point &pt, Common::KeyState &key) const {
+bool Screen::hudButtonAt(const Common::Point &backendPt, Common::KeyState &key) const {
 	if (!_layoutActive || !_overlays.empty())
 		return false;
+	const Common::Point pt = framePos(backendPt);
 	for (int i = 0; i < HUD_BUTTONS; ++i) {
 		if (hudButtonRect(i).contains(pt)) {
 			const HudButton &b = HUD_BUTTON_DEFS[i];
@@ -290,7 +514,7 @@ byte Screen::nearestColor(const byte *pal, int r, int g, int b) const {
 
 void Screen::refreshArtPalette() {
 	byte pal[PALETTE_SIZE];
-	g_system->getPaletteManager()->grabPalette(pal, 0, PALETTE_COUNT);
+	getPalette(pal);
 	if (!memcmp(pal, _artPal, PALETTE_SIZE) && !_artColors.empty())
 		return;
 	memcpy(_artPal, pal, PALETTE_SIZE);
@@ -1521,7 +1745,10 @@ void Screen::updatePalette() {
 }
 
 void Screen::updatePalette(const byte *pal, int start, int count16) {
-	g_system->getPaletteManager()->setPalette(pal, start, count16 * 16);
+	memcpy(&_curPal[start * 3], pal, count16 * 16 * 3);
+	_palChanged = true;
+	if (!_hd)
+		g_system->getPaletteManager()->setPalette(pal, start, count16 * 16);
 }
 
 void Screen::saveBackground(int slot) {

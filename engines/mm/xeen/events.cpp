@@ -44,7 +44,7 @@ void EventsManager::setCursor(int cursorId) {
 	XSurface cursor;
 	_sprites.draw(cursor, cursorId, Common::Point(0, 0), SPRFLAG_RESIZE);
 
-	CursorMan.replaceCursor(cursor, 0, 0, 0);
+	_vm->_screen->setCursor(cursor);
 	showCursor();
 }
 

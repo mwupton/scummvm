@@ -84,6 +84,21 @@ static const ADExtraGuiOptionsMap optionsList[] = {
 			0
 		}
 	},
+	{
+		GAMEOPTION_HD_VIEW,
+		{
+			_s("Smooth high resolution 3D view"),
+			_s("Shows the game at 1920x1080 with the 3D view smoothly enlarged by the xBRZ pixel art scaler. Takes effect when the game is started."),
+			"xeen_hd_view",
+#if defined(__arm__) || defined(__aarch64__)
+			false,
+#else
+			true,
+#endif
+			0,
+			0
+		}
+	},
 #ifdef USE_TTS
 	{
 		GAMEOPTION_TTS,

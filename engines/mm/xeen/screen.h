@@ -61,6 +61,15 @@ namespace Xeen {
 // Extra action buttons in the bottom bar
 #define HUD_BUTTONS 6
 
+// High resolution output (1920x1080). The 640x360 frame is shown at three
+// times its size, and the 3D view, already doubled in the frame, is drawn at
+// six times its original size by an edge-aware pixel art scaler (xBRZ)
+// instead of plain pixel enlargement
+#define HD_SCALE 3
+#define HD_VIEW_SCALE (HD_SCALE * 2)
+#define HD_WIDTH (BACKEND_WIDTH * HD_SCALE)
+#define HD_HEIGHT (BACKEND_HEIGHT * HD_SCALE)
+
 #define PALETTE_COUNT 256
 #define PALETTE_SIZE (256 * 3)
 
@@ -98,6 +107,44 @@ private:
 	bool _layoutActive;
 	Common::Array<Common::Rect> _overlays;
 	uint32 _hudLastUpdate;
+
+	/**
+	 * High resolution output
+	 */
+	bool _hd;
+	Graphics::PixelFormat _outFormat;
+	Graphics::Surface _out;
+	byte _curPal[PALETTE_SIZE];
+	uint32 _palColors[PALETTE_COUNT];
+	bool _palChanged;
+	Common::Array<byte> _viewKey;
+	byte _viewKeyPal[PALETTE_SIZE];
+	Common::Array<uint32> _viewRgb;
+	Common::Array<uint32> _viewScaled;
+	bool _viewScaledValid;
+	Graphics::ManagedSurface _cursor;
+	bool _cursorSet;
+
+	/**
+	 * Sends the frame to the backend at high resolution
+	 */
+	void present();
+
+	/**
+	 * Draws the smoothly scaled 3D view into the high resolution output
+	 */
+	void presentView();
+
+	/**
+	 * Passes the mouse cursor to the backend, in high resolution mode scaled
+	 * up and converted with the current palette
+	 */
+	void applyCursor();
+
+	/**
+	 * Converts a backend mouse position to the 640x360 frame
+	 */
+	Common::Point framePos(const Common::Point &pt) const;
 	byte nearestColor(const byte *pal, int r, int g, int b) const;
 	void drawHud();
 	void composeFrame();
@@ -203,7 +250,29 @@ public:
 
 	Screen(XeenEngine *vm);
 	~Screen() override {
+		_out.free();
 	}
+
+	/**
+	 * Sets up the backend graphics mode. Uses the high resolution mode with
+	 * the smoothly scaled 3D view unless it is turned off or unsupported
+	 */
+	void initBackend();
+
+	/**
+	 * Returns true if the smoothly scaled 3D view is in use
+	 */
+	bool isHd() const { return _hd; }
+
+	/**
+	 * Sets the mouse cursor
+	 */
+	void setCursor(const Graphics::ManagedSurface &cursor);
+
+	/**
+	 * Returns the current palette
+	 */
+	void getPalette(byte palette[PALETTE_SIZE]);
 
 	/**
 	 * Base method that descendent classes can override for recording affected

@@ -351,6 +351,8 @@ MODULE_OBJS += \
 	xeen/sprites.o \
 	xeen/subtitles.o \
 	xeen/window.o \
+	xeen/xbrz/xbrz.o \
+	xeen/xbrz/xbrz_scale.o \
 	xeen/xeen.o
 endif
 
@@ -364,3 +366,7 @@ include $(srcdir)/rules.mk
 
 # Detection objects
 DETECT_OBJS += $(MODULE)/detection.o
+
+# The bundled xBRZ scaler is written in C++17
+$(MODULE)/xeen/xbrz/xbrz.o: CXXFLAGS += -std=gnu++17
+$(MODULE)/xeen/xbrz/xbrz_scale.o: CXXFLAGS += -std=gnu++17

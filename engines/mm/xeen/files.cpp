@@ -155,6 +155,10 @@ void SaveArchive::loadParty() {
 		_party->_roster.synchronizeExtraItems(sChr);
 	else
 		_party->_roster.clearExtraItems();
+	// Followed by the list of places visited
+	_party->_visitedPlaces.clear();
+	if (chr->pos() < chr->size())
+		_party->synchronizeVisitedPlaces(sChr);
 	delete chr;
 
 	Common::SeekableReadStream *pty = createReadStreamForMember("maze.pty");
@@ -202,6 +206,7 @@ void SaveArchive::save(Common::WriteStream &s) {
 	XeenSerializer sChr(nullptr, &chr);
 	_party->_roster.synchronize(sChr);
 	_party->_roster.synchronizeExtraItems(sChr);
+	_party->synchronizeVisitedPlaces(sChr);
 	chr.finalize();
 
 	OutFile pty("maze.pty", this);

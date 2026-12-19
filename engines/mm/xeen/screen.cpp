@@ -41,6 +41,8 @@ Screen::Screen(XeenEngine *vm) : _vm(vm) {
 	_hudItemCharacter = nullptr;
 	_hudItemSelected = nullptr;
 	_hudItemPage = 0;
+	_hudTeleportActive = false;
+	_hudTeleportSel = 0;
 	_hudItemCategory = 0;
 	_hudCharacter = nullptr;
 	_boostActive = false;
@@ -115,6 +117,11 @@ void Screen::drawHud() {
 	const byte dim = nearestColor(pal, 50, 50, 50);
 
 	Party &party = *_vm->_party;
+
+	if (_hudTeleportActive) {
+		drawTeleportList(pal, font);
+		return;
+	}
 
 	if (_boostActive) {
 		drawBoostPreview(pal, font);
@@ -313,6 +320,50 @@ void Screen::drawElementIcon(const byte *pal, int x, int y, int elem) {
 				_hud.hLine(x + cx, y + row, x + cx, ch == 'o' ? accent : main);
 		}
 	}
+}
+
+void Screen::drawTeleportList(const byte *pal, const Graphics::Font *font) {
+	Party &party = *_vm->_party;
+	const byte white = nearestColor(pal, 255, 255, 255);
+	const byte grey = nearestColor(pal, 120, 120, 120);
+	const byte yellow = nearestColor(pal, 255, 220, 60);
+	const byte cyan = nearestColor(pal, 80, 220, 230);
+	const byte dim = nearestColor(pal, 60, 60, 90);
+
+	const int count = (int)party._visitedPlaces.size();
+	const int sel = CLIP(_hudTeleportSel, 0, MAX(count - 1, 0));
+	const int rows = 26;
+	int x = 4, y = 6;
+	font->drawString(&_hud, "Visited places", x, y, GAME_X - 8, yellow);
+	y += 14;
+	int top = CLIP(sel - rows / 2, 0, MAX(count - rows, 0));
+	for (int i = top; i < count && i < top + rows; ++i) {
+		const VisitedPlace &p = party._visitedPlaces[i];
+		Common::String name = p._name.empty() ? Common::String::format("Map %d", p._mazeId) : p._name;
+		if (i == sel)
+			_hud.fillRect(Common::Rect(x - 2, y - 1, GAME_X - 2, y + 10), dim);
+		font->drawString(&_hud, name.substr(0, 25), x, y, GAME_X - 8, i == sel ? white : grey);
+		y += 12;
+	}
+
+	const int rx = GAME_X + SCREEN_WIDTH + 4;
+	y = 6;
+	font->drawString(&_hud, "Teleport", rx, y, 150, yellow);
+	y += 16;
+	if (count) {
+		const VisitedPlace &p = party._visitedPlaces[sel];
+		Common::String name = p._name.empty() ? Common::String::format("Map %d", p._mazeId) : p._name;
+		font->drawString(&_hud, name.substr(0, 24), rx, y, 150, white);
+		y += 14;
+		font->drawString(&_hud, Common::String::format("Map %d (%s)", p._mazeId, p._ccNum ? "Darkside" : "Clouds"), rx, y, 150, cyan);
+		y += 12;
+		font->drawString(&_hud, Common::String::format("Entrance (%d, %d)", p._pos.x, p._pos.y), rx, y, 150, cyan);
+		y += 24;
+	}
+	font->drawString(&_hud, "Up/Down: choose", rx, y, 150, grey); y += 12;
+	font->drawString(&_hud, "PgUp/PgDn: jump", rx, y, 150, grey); y += 12;
+	font->drawString(&_hud, "Enter: travel there", rx, y, 150, grey); y += 12;
+	font->drawString(&_hud, "Esc or T: cancel", rx, y, 150, grey);
 }
 
 void Screen::drawCharacterBreakdown(const byte *pal, const Graphics::Font *font) {

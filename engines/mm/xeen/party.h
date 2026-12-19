@@ -167,6 +167,19 @@ public:
 	void synchronize(Common::Serializer &s, int ccNum);
 };
 
+/**
+ * A map the party has visited, with the position where they first arrived
+ */
+struct VisitedPlace {
+	int _ccNum;
+	int _mazeId;
+	Common::Point _pos;
+	int _direction;
+	Common::String _name;
+
+	VisitedPlace() : _ccNum(0), _mazeId(0), _direction(0) {}
+};
+
 class Party {
 	friend class Character;
 	friend class InventoryItems;
@@ -267,6 +280,22 @@ public:
 	void synchronize(Common::Serializer &s);
 
 	void loadActiveParty();
+
+	/**
+	 * List of places the party has visited, for the teleport list
+	 */
+	Common::Array<VisitedPlace> _visitedPlaces;
+
+	/**
+	 * Records the current map as visited, if it hasn't been already
+	 */
+	void noteVisitedPlace();
+
+	/**
+	 * Synchronizes the visited places list. Stored after the character data
+	 * in savegames, and not part of the original data format.
+	 */
+	void synchronizeVisitedPlaces(Common::Serializer &s);
 
 	bool checkSkill(Skill skillId);
 

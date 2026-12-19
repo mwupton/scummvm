@@ -179,6 +179,18 @@ public:
 	byte _tillMove;
 	int _charFX[6];
 	IconsMode _iconsMode;
+
+	/**
+	 * The animated pieces of the view border (bat, heads and gargoyles) as
+	 * last drawn. In the 16:9 layout the screen draws them at their original
+	 * size around the enlarged 3D view, rather than them being enlarged too
+	 */
+	struct BorderPiece {
+		int _frame;
+		Common::Point _pos;
+	};
+	BorderPiece _borderPieces[5];
+	SpriteResource &borderSprites() { return _borderSprites; }
 public:
 	Interface(XeenEngine *vm);
 

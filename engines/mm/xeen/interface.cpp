@@ -269,6 +269,10 @@ Interface::Interface(XeenEngine *vm) : ButtonContainer(vm), InterfaceScene(vm),
 	_flipUIFrame = 0;
 	_face1UIFrame = 0;
 	_face2UIFrame = 0;
+	for (int i = 0; i < 5; ++i) {
+		_borderPieces[i]._frame = -1;
+		_borderPieces[i]._pos = Common::Point();
+	}
 	_levitateUIFrame = 0;
 	_spotDoorsUIFrame = 0;
 	_dangerSenseUIFrame = 0;
@@ -1566,23 +1570,34 @@ void Interface::assembleBorder() {
 	Resources &res = *_vm->_resources;
 	Windows &windows = *_vm->_windows;
 
+	// In the 16:9 layout the screen draws the view's outline and the animated
+	// border pieces itself, at their original size around the enlarged view
+	const bool hudBorder = _vm->_screen->isLayoutActive();
+
 	// Draw the outer frame
-	res._globalSprites.draw(windows[0], 0, Common::Point(8, 8));
+	if (!hudBorder)
+		res._globalSprites.draw(windows[0], 0, Common::Point(8, 8));
+	auto drawPiece = [&](int idx, int frame, const Common::Point &pt) {
+		_borderPieces[idx]._frame = frame;
+		_borderPieces[idx]._pos = pt;
+		if (!hudBorder)
+			_borderSprites.draw(0, frame, pt);
+	};
 
 	// Draw the animating bat character on the left screen edge to indicate
 	// that the party is being levitated
-	_borderSprites.draw(windows[0], _vm->_party->_levitateCount ? _levitateUIFrame + 16 : 16,
+	drawPiece(0, _vm->_party->_levitateCount ? _levitateUIFrame + 16 : 16,
 		Common::Point(0, 82));
 	_levitateUIFrame = (_levitateUIFrame + 1) % 12;
 
 	// Draw UI element to indicate whether can spot hidden doors
-	_borderSprites.draw(0,
+	drawPiece(1,
 		(_thinWall && _vm->_party->checkSkill(SPOT_DOORS)) ? _spotDoorsUIFrame + 28 : 28,
 		Common::Point(194, 91));
 	_spotDoorsUIFrame = (_spotDoorsUIFrame + 1) % 12;
 
 	// Draw UI element to indicate whether can sense danger
-	_borderSprites.draw(0,
+	drawPiece(2,
 		(combat._dangerPresent && _vm->_party->checkSkill(DANGER_SENSE)) ? _spotDoorsUIFrame + 40 : 40,
 		Common::Point(107, 9));
 	_dangerSenseUIFrame = (_dangerSenseUIFrame + 1) % 12;
@@ -1605,8 +1620,8 @@ void Interface::assembleBorder() {
 		_face2UIFrame = 8;
 	}
 
-	_borderSprites.draw(0, _face1UIFrame, Common::Point(0, 32));
-	_borderSprites.draw(0,
+	drawPiece(3, _face1UIFrame, Common::Point(0, 32));
+	drawPiece(4,
 		windows[10]._enabled || windows[2]._enabled ? 52 : _face2UIFrame,
 		Common::Point(215, 32));
 

@@ -72,6 +72,15 @@ private:
 	uint32 _hudLastUpdate;
 	byte nearestColor(const byte *pal, int r, int g, int b) const;
 	void drawHud();
+	void drawSpellInfo(const byte *pal, const Graphics::Font *font);
+public:
+	/**
+	 * Details for the spell casting dialog. When _hudSpellCaster is set the side
+	 * panels show the damage type, range and level-scaled damage of the spells
+	 */
+	const Character *_hudSpellCaster;
+	Common::Array<int> _hudSpellIds;
+	int _hudSpellSelected;
 	void drawItemBreakdown(const byte *pal, const Graphics::Font *font);
 	void drawItemCompare(const byte *pal, const Graphics::Font *font);
 	void drawBoostPreview(const byte *pal, const Graphics::Font *font);

@@ -565,6 +565,12 @@ public:
 	int _animCounter;
 	bool _eventSkipped;
 	int _whoWill;
+	int _partyWideChoice;	// -1 = not asked, 0 = just the chosen character, 1 = whole party
+
+	/**
+	 * Asks (once per script run) whether a temporary boost should be applied to the whole party
+	 */
+	bool wantPartyWide();
 	DamageType _nEdamageType;
 	Common::Array<MirrorEntry> _mirror;
 	Common::String _message;

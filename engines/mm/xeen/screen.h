@@ -40,6 +40,9 @@ namespace Xeen {
 #define BACKEND_HEIGHT 360
 #define GAME_X ((BACKEND_WIDTH - SCREEN_WIDTH) / 2)
 #define GAME_Y ((BACKEND_HEIGHT - SCREEN_HEIGHT) / 2)
+// On-screen spell macro buttons (backend coordinates, in the right panel)
+#define MACRO_RECORD_BUTTON Common::Rect(GAME_X + SCREEN_WIDTH + 10, 308, BACKEND_WIDTH - 10, 328)
+#define MACRO_CAST_BUTTON Common::Rect(GAME_X + SCREEN_WIDTH + 10, 332, BACKEND_WIDTH - 10, 352)
 #define PALETTE_COUNT 256
 #define PALETTE_SIZE (256 * 3)
 

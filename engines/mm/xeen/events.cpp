@@ -94,6 +94,16 @@ void EventsManager::pollEvents() {
 #endif
 			break;
 		case Common::EVENT_LBUTTONDOWN:
+			if (_vm->_mode == MODE_INTERACTIVE) {
+				// Spell macro buttons in the side panel
+				if (Common::Rect(MACRO_RECORD_BUTTON).contains(event.mouse)) {
+					addEvent(Common::KeyState(Common::KEYCODE_z, 'Z', Common::KBD_SHIFT));
+					return;
+				} else if (Common::Rect(MACRO_CAST_BUTTON).contains(event.mouse)) {
+					addEvent(Common::KeyState(Common::KEYCODE_z, 'z', 0));
+					return;
+				}
+			}
 			_mousePos = event.mouse - Common::Point(GAME_X, GAME_Y);
 			_mousePressed = true;
 			addEvent(true, false);

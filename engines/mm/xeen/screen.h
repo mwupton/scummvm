@@ -87,6 +87,13 @@ public:
 	const XeenItem *_hudItemSelected;
 	int _hudItemCategory;
 
+	void drawCharacterBreakdown(const byte *pal, const Graphics::Font *font);
+	/**
+	 * Character currently shown in the character info dialog, if any.
+	 * When set, the side panels show a breakdown of base/equipment/temporary values
+	 */
+	const Character *_hudCharacter;
+
 	Screen(XeenEngine *vm);
 	~Screen() override {
 	}

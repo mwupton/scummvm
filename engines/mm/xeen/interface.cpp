@@ -332,15 +332,15 @@ void Interface::setMainButtons(IconsMode mode) {
 	_iconsMode = mode;
 	SpriteResource *spr = mode == ICONS_COMBAT ? &_combatIcons : &_stdIcons;
 
-	addButton(Common::Rect(235,  75, 259,  95),  Common::KEYCODE_s, spr);
+	addButton(Common::Rect(235,  75, 259,  95),  Common::KEYCODE_f, spr);
 	addButton(Common::Rect(260,  75, 284,  95),  Common::KEYCODE_c, spr);
 	addButton(Common::Rect(286,  75, 310,  95),  Common::KEYCODE_r, spr);
 	addButton(Common::Rect(235,  96, 259, 116),  Common::KEYCODE_b, spr);
-	addButton(Common::Rect(260,  96, 284, 116),  Common::KEYCODE_d, spr);
+	addButton(Common::Rect(260,  96, 284, 116),  Common::KEYCODE_p, spr);
 	addButton(Common::Rect(286,  96, 310, 116),  Common::KEYCODE_v, spr);
 	addButton(Common::Rect(235, 117, 259, 137),  Common::KEYCODE_m, spr);
 	addButton(Common::Rect(260, 117, 284, 137),  Common::KEYCODE_i, spr);
-	addButton(Common::Rect(286, 117, 310, 137),  Common::KEYCODE_q, spr);
+	addButton(Common::Rect(286, 117, 310, 137),  Common::KEYCODE_h, spr);
 	addButton(Common::Rect(109, 137, 122, 147), Common::KEYCODE_TAB, spr);
 	addButton(Common::Rect(235, 148, 259, 168), Common::KEYCODE_LEFT, spr);
 	addButton(Common::Rect(260, 148, 284, 168), Common::KEYCODE_UP, spr);
@@ -390,6 +390,34 @@ void Interface::perform() {
 			checkEvents(g_vm);
 		} while (!_buttonValue && events.timeElapsed() < 1);
 	} while (!_buttonValue);
+
+	// WASD-style movement. Q/E turn, A/D strafe sideways without turning.
+	// The previous exploration commands on these keys were moved to:
+	// Shoot=F, Dismiss=P, Quick Reference=H.
+	if (_vm->_mode != MODE_COMBAT) {
+		switch (_buttonValue) {
+		case Common::KEYCODE_w:
+			_buttonValue = Common::KEYCODE_UP;
+			break;
+		case Common::KEYCODE_s:
+			_buttonValue = Common::KEYCODE_DOWN;
+			break;
+		case Common::KEYCODE_a:
+			_buttonValue = (Common::KBD_CTRL << 16) | Common::KEYCODE_LEFT;
+			break;
+		case Common::KEYCODE_d:
+			_buttonValue = (Common::KBD_CTRL << 16) | Common::KEYCODE_RIGHT;
+			break;
+		case Common::KEYCODE_q:
+			_buttonValue = Common::KEYCODE_LEFT;
+			break;
+		case Common::KEYCODE_e:
+			_buttonValue = Common::KEYCODE_RIGHT;
+			break;
+		default:
+			break;
+		}
+	}
 
 	if (_buttonValue == Common::KEYCODE_SPACE) {
 		int lookupId = map.mazeLookup(party._mazePosition,
@@ -441,7 +469,6 @@ void Interface::perform() {
 		break;
 
 	case Common::KEYCODE_SPACE:
-	case Common::KEYCODE_w:
 		// Wait one turn
 		chargeStep();
 		combat.moveMonsters();
@@ -648,7 +675,7 @@ void Interface::perform() {
 		}
 		break;
 
-	case Common::KEYCODE_d:
+	case Common::KEYCODE_p:
 		// Show dismiss dialog
 		Dismiss::show(_vm);
 		break;
@@ -665,7 +692,7 @@ void Interface::perform() {
 		MapDialog::show(_vm);
 		break;
 
-	case Common::KEYCODE_q:
+	case Common::KEYCODE_h:
 		// Show the quick reference dialog
 		QuickReferenceDialog::show(_vm);
 		break;
@@ -675,7 +702,7 @@ void Interface::perform() {
 		rest();
 		break;
 
-	case Common::KEYCODE_s:
+	case Common::KEYCODE_f:
 		// Shoot
 		if (!party.canShoot()) {
 			sound.playFX(21);
@@ -728,7 +755,7 @@ void Interface::stepTime() {
 	if (++party._ctr24 == 24)
 		party._ctr24 = 0;
 
-	if (_buttonValue != Common::KEYCODE_SPACE && _buttonValue != Common::KEYCODE_w) {
+	if (_buttonValue != Common::KEYCODE_SPACE) {
 		_steppingFX ^= 1;
 		sound.playFX(_steppingFX + 7);
 	}

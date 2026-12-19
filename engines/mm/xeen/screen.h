@@ -81,6 +81,20 @@ public:
 	const Character *_hudSpellCaster;
 	Common::Array<int> _hudSpellIds;
 	int _hudSpellSelected;
+	void drawItemBreakdown(const byte *pal, const Graphics::Font *font);
+	void drawItemCompare(const byte *pal, const Graphics::Font *font);
+public:
+	/**
+	 * Character whose inventory is being shown in the items dialog, if any.
+	 * When set, the side panels show equipped weapon damage and equipment modifiers
+	 */
+	const Character *_hudItemCharacter;
+	/**
+	 * Item currently selected in the items dialog, and its category, so it can be
+	 * compared with whatever is equipped in the same slot
+	 */
+	const XeenItem *_hudItemSelected;
+	int _hudItemCategory;
 
 	void drawCharacterBreakdown(const byte *pal, const Graphics::Font *font);
 	/**

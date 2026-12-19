@@ -553,6 +553,12 @@ private:
 	void previewPermanentBoost();
 
 	/**
+	 * Returns true if the script at the current position grants a permanent
+	 * attribute or resistance boost
+	 */
+	bool positionGrantsPermanentStat();
+
+	/**
 	 * Displays a message
 	 */
 	void display(bool justifyFlag, int var46);

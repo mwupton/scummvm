@@ -602,6 +602,43 @@ bool Scripts::cmdTeleport(ParamsIterator &params) {
 	}
 }
 
+bool Scripts::positionGrantsPermanentStat() {
+	Map &map = *_vm->_map;
+	Party &party = *_vm->_party;
+
+	for (uint idx = 0; idx < map._events.size(); ++idx) {
+		MazeEvent &e = map._events[idx];
+		if (e._position != _currentPos || (e._direction != party._mazeDirection && e._direction != DIR_ALL))
+			continue;
+		if (e._opcode != OP_TakeOrGive && e._opcode != OP_TakeOrGive_2 &&
+				e._opcode != OP_TakeOrGive_3 && e._opcode != OP_TakeOrGive_4)
+			continue;
+
+		EventParameters::Iterator params(e._parameters);
+		int modes[3];
+		for (int i = 0; i < 3; ++i) {
+			modes[i] = params.readByte();
+			switch (modes[i]) {
+			case 16: case 34: case 100:
+				params.readUint32LE();
+				break;
+			case 25: case 35: case 101: case 106:
+				params.readUint16LE();
+				break;
+			default:
+				params.readByte();
+				break;
+			}
+		}
+
+		int mode = modes[(e._opcode == OP_TakeOrGive_3) ? 2 : 1];
+		if (mode >= 45 && mode <= 57)
+			return true;
+	}
+
+	return false;
+}
+
 bool Scripts::cmdIf(ParamsIterator &params) {
 	Combat &combat = *_vm->_combat;
 	Party &party = *_vm->_party;
@@ -628,7 +665,14 @@ bool Scripts::cmdIf(ParamsIterator &params) {
 	newLineNum = params.readByte();
 
 	bool result;
-	if ((_charIndex != 0 && _charIndex != 8) || mode == 44) {
+	int cmpMode = _event->_opcode - 8;
+	if (mode >= 45 && mode <= 57 && cmpMode != 1 && positionGrantsPermanentStat()) {
+		// Objects that give permanent attribute or resistance boosts normally
+		// only work if the character's base stat is below a threshold. Treat
+		// the threshold as never reached, so that the boost always applies.
+		// (>= checks fail, <= checks succeed)
+		result = (cmpMode == 2);
+	} else if ((_charIndex != 0 && _charIndex != 8) || mode == 44) {
 		result = ifProc(mode, val, _event->_opcode - 8, _charIndex - 1);
 	} else {
 		result = false;

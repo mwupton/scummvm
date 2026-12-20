@@ -199,11 +199,37 @@ public:
 	int _hudItemCategory;
 
 	void drawCharacterBreakdown();
+	void drawCharacterSheet();
+
+	/**
+	 * Clickable areas of panels drawn over the view, and the point of the
+	 * original screen that a click there stands for
+	 */
+	struct HudZone {
+		Common::Rect _rect;
+		Common::Point _target;
+	};
+	Common::Array<HudZone> _hudZones;
+	void addZone(const Common::Rect &r, int targetX, int targetY);
+
+	/**
+	 * Icons of the original character screen
+	 */
+	SpriteResource _viewIcons;
+	bool _viewIconsLoaded;
+	void drawViewIcon(int frame, int x, int y);
 	/**
 	 * Character currently shown in the character info dialog, if any.
 	 * When set, the side panels show a breakdown of base/equipment/temporary values
 	 */
 	const Character *_hudCharacter;
+
+	/**
+	 * Set while the character screen is drawn by the 16:9 layout instead of
+	 * in its original window, with the selected cell of the keyboard cursor
+	 */
+	bool _hudCharSheet;
+	int _hudCharCursor;
 
 	/**
 	 * Converts a backend mouse position to game screen coordinates for the

@@ -1094,8 +1094,22 @@ void Screen::drawCharacterSheet() {
 		y += 11;
 	}
 
+	// Armor class, in the same columns. A click shows the original explanation
+	{
+		const int acBase = c.getArmorClass(true), acTot = c.getArmorClass(), acItem = c.itemScan(9);
+		const int acTemp = acTot - acBase;
+		y += 2;
+		cellZone(Common::Rect(rx - 3, y - 2, r.right - 8, y + 9), 9);
+		drawText(rx, y, "Armor", TS_INK);
+		drawText(rcols[0], y, Common::String::format("%d", acBase - acItem), TS_INK);
+		drawText(rcols[1], y, acItem ? Common::String::format("%+d", acItem) : Common::String("-"), acItem > 0 ? TS_OK : (acItem < 0 ? TS_BAD : TS_INK));
+		drawText(rcols[2], y, acTemp ? Common::String::format("%+d", acTemp) : Common::String("-"), acTemp > 0 ? TS_OK : (acTemp < 0 ? TS_BAD : TS_INK));
+		drawText(rcols[3], y, Common::String::format("%d", acTot), TS_HEAD);
+		y += 11;
+	}
+
 	// Every condition the character has, as several can apply at once
-	y += 6;
+	y += 4;
 	const int condTop = y;
 	drawText(rx, y, "Condition", TS_HEAD);
 	y += 10;

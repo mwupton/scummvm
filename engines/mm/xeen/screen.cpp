@@ -610,6 +610,8 @@ void Screen::drawViewFrame() {
 	const Common::Rect gem(HUD_VIEW_IMG_X + 216 - 9, by + bh - ART_GEM._h, HUD_VIEW_IMG_X + 216 - 9 + ART_GEM._w, by + bh);
 	drawArt(ART_GEM, gem.left, gem.top);
 	cover(gem);
+	// Clicking it opens the control panel, like the original gem
+	addZone(gem, 115, 142);
 	drawJewels(Common::Rect(x0, 0, x1, by + 14));
 }
 

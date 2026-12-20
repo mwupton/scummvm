@@ -110,6 +110,9 @@ Screen::Screen(XeenEngine *vm) : _vm(vm) {
 	_hudJournalTab = 0;
 	_hudItemCategory = 0;
 	_hudCharacter = nullptr;
+	_hudCharSheet = false;
+	_hudCharCursor = 0;
+	_viewIconsLoaded = false;
 	_boostActive = false;
 	_boostMode = 0;
 	_boostValue = 0;
@@ -326,6 +329,12 @@ Common::Point Screen::mapMouse(const Common::Point &pt) const {
 		r.translate(HUD_DIALOG_X, HUD_DIALOG_Y);
 		if (r.contains(pt))
 			return pt - Common::Point(HUD_DIALOG_X, HUD_DIALOG_Y);
+	}
+
+	// Panels drawn over the view
+	for (const HudZone &z : _hudZones) {
+		if (z._rect.contains(pt))
+			return z._target;
 	}
 
 	const Common::Rect src = HUD_VIEW_SRC;
@@ -607,6 +616,7 @@ void Screen::drawViewFrame() {
 void Screen::drawHud() {
 	refreshArtPalette();
 	_hudMask.clear(0);
+	_hudZones.clear();
 
 	drawViewFrame();
 	drawPartyPanel();
@@ -623,6 +633,8 @@ void Screen::drawHud() {
 		drawSpellInfo();
 	else if (_hudItemCharacter)
 		drawItemBreakdown();
+	else if (_hudCharacter && _hudCharSheet)
+		drawCharacterSheet();
 	else if (_hudCharacter)
 		drawCharacterBreakdown();
 }
@@ -687,6 +699,14 @@ void Screen::drawInfoPanel() {
 		drawText(x, y, labels[i], TS_INK);
 		drawText(x + 30, y, Common::String::format("%u", vals[i]), TS_OK);
 		y += 9;
+	}
+	// Money in the bank too while looking at a character
+	if (_hudCharacter) {
+		drawText(x, y, "Bank", TS_HEAD); y += 9;
+		drawText(x, y, labels[0], TS_INK);
+		drawText(x + 30, y, Common::String::format("%u", party._bankGold), TS_OK); y += 9;
+		drawText(x, y, labels[1], TS_INK);
+		drawText(x + 30, y, Common::String::format("%u", party._bankGems), TS_OK); y += 9;
 	}
 
 	// The monster being fought, if any
@@ -975,6 +995,178 @@ void Screen::drawTeleportList() {
 	drawText(tx, ty, "PgUp/PgDn: jump", TS_DIM); ty += 10;
 	drawText(tx, ty, "Enter: travel", TS_DIM); ty += 10;
 	drawText(tx, ty, "Esc or T: cancel", TS_DIM);
+}
+
+void Screen::addZone(const Common::Rect &r, int targetX, int targetY) {
+	HudZone z;
+	z._rect = r;
+	z._target = Common::Point(targetX, targetY);
+	_hudZones.push_back(z);
+}
+
+void Screen::drawViewIcon(int frame, int x, int y) {
+	if (!_viewIconsLoaded) {
+		_viewIcons.load("view.icn");
+		_viewIconsLoaded = true;
+	}
+	_viewIcons.draw(&_hud, frame, Common::Point(x, y));
+}
+
+void Screen::drawCharacterSheet() {
+	const Character &c = *_hudCharacter;
+	const Common::Rect r(HUD_VIEW_IMG_X + 8, HUD_VIEW_IMG_Y + 2, HUD_VIEW_IMG_X + 424, 258);
+	cover(r);
+	drawScroll(r);
+	const int lx = r.left + 10;
+	const byte hilite = artColor(197, 141, 98);
+
+	// Points of the original screen's buttons, which clicks here stand for,
+	// indexed by cursor cell. See CharacterInfo::addButtons
+	static const int CELL_X[4] = { 22, 73, 124, 189 };
+	static const int CELL_Y[5] = { 34, 57, 80, 103, 126 };
+	auto cellZone = [&](const Common::Rect &zr, int cell) {
+		if (cell == _hudCharCursor)
+			_hud.fillRect(zr, hilite);
+		addZone(zr, CELL_X[cell / 5], CELL_Y[cell % 5]);
+	};
+
+	// Heading
+	int y = r.top + 7;
+	drawText(lx, y, Common::String::format("%s : %s %s %s", c._name.c_str(), Res.SEX_NAMES[c._sex],
+		Res.RACE_NAMES[c._race], Res.CLASS_NAMES[c._class]), TS_HEAD, false);
+	drawTextRight(r.right - 10, y, Common::String::format("Level %u", c.getCurrentLevel()),
+		c.experienceToNextLevel() == 0 ? TS_BLUE : TS_INK, false);
+
+	// Attributes, with the original icons. A click shows the original
+	// explanation of the attribute
+	y = r.top + 21;
+	const int cols[4] = { lx + 108, lx + 138, lx + 168, lx + 200 };
+	static const char *const heads[4] = { "Base", "Item", "Temp", "Total" };
+	drawText(lx + 30, y, "Attribute", TS_HEAD);
+	for (int k = 0; k < 4; ++k)
+		drawText(cols[k], y, heads[k], TS_HEAD);
+	y += 10;
+
+	static const char *const ATTR_NAMES[7] = { "Might", "Intellect", "Personality",
+		"Endurance", "Speed", "Accuracy", "Luck" };
+	// Icon frame and cursor cell of each attribute
+	static const int ATTR_ICON[7] = { 0, 2, 4, 6, 8, 10, 12 };
+	static const int ATTR_CELL[7] = { 0, 1, 2, 3, 4, 5, 6 };
+	for (int i = 0; i < 7; ++i) {
+		cellZone(Common::Rect(lx - 3, y, cols[3] + 26, y + 20), ATTR_CELL[i]);
+		drawViewIcon(ATTR_ICON[i], lx, y);
+		Attribute attr = (Attribute)i;
+		int base = c.getStat(attr, true), total = c.getStat(attr), item = c.itemScan(i);
+		base -= item;
+		const int temp = total - base - item;
+		const int ty = y + 6;
+		drawText(lx + 30, ty, ATTR_NAMES[i], TS_INK);
+		drawText(cols[0], ty, Common::String::format("%d", base), TS_INK);
+		drawText(cols[1], ty, item ? Common::String::format("%+d", item) : Common::String("-"), item ? (item > 0 ? TS_OK : TS_BAD) : TS_INK);
+		drawText(cols[2], ty, temp ? Common::String::format("%+d", temp) : Common::String("-"), temp ? (temp > 0 ? TS_OK : TS_BAD) : TS_INK);
+		drawText(cols[3], ty, Common::String::format("%d", total), TS_HEAD);
+		y += 20;
+	}
+
+	// Resistances
+	const int rx = lx + 240, rw = r.right - 10 - rx;
+	const int rcols[4] = { rx + 54, rx + 80, rx + 106, rx + 133 };
+	y = r.top + 21;
+	drawText(rx, y, "Resist", TS_HEAD);
+	for (int k = 0; k < 4; ++k)
+		drawText(rcols[k], y, k == 3 ? "Tot" : heads[k], TS_HEAD);
+	y += 11;
+	struct ResistRow { const char *name; const AttributePair *ap; int itemId; };
+	const ResistRow rrows[] = {
+		{ "Fire", &c._fireResistance, 11 }, { "Elec", &c._electricityResistance, 12 },
+		{ "Cold", &c._coldResistance, 13 }, { "Poison", &c._poisonResistance, 14 },
+		{ "Energy", &c._energyResistance, 15 }, { "Magic", &c._magicResistance, 16 }
+	};
+	for (int i = 0; i < 6; ++i) {
+		const ResistRow &rr = rrows[i];
+		int item = c.itemScan(rr.itemId), base = rr.ap->_permanent, temp = rr.ap->_temporary;
+		drawElementIcon(rx, y - 1, i);
+		drawText(rx + 13, y, rr.name, TS_INK);
+		drawText(rcols[0], y, Common::String::format("%d", base), TS_INK);
+		drawText(rcols[1], y, item ? Common::String::format("%+d", item) : Common::String("-"), item ? TS_OK : TS_INK);
+		drawText(rcols[2], y, temp ? Common::String::format("%+d", temp) : Common::String("-"), temp ? TS_OK : TS_INK);
+		drawText(rcols[3], y, Common::String::format("%d", base + item + temp), TS_HEAD);
+		y += 11;
+	}
+
+	// Every condition the character has, as several can apply at once
+	y += 6;
+	const int condTop = y;
+	drawText(rx, y, "Condition", TS_HEAD);
+	y += 10;
+	const char *const *condNames = c._sex == FEMALE ? Res.CONDITION_NAMES_F : Res.CONDITION_NAMES_M;
+	int n = 0;
+	for (int i = 0; i < NO_CONDITION; ++i) {
+		if (!c._conditions[i])
+			continue;
+		const int cx = rx + (n % 2) * (rw / 2), cy = y + (n / 2) * 9;
+		if (cy < 196)
+			drawText(cx, cy, fitText(condNames[i], rw / 2 - 4), TS_BAD);
+		++n;
+	}
+	if (!n)
+		drawText(rx, y, condNames[NO_CONDITION], TS_OK);
+	const int condBottom = MAX(y + 9, y + ((n + 1) / 2) * 9);
+	cellZone(Common::Rect(rx - 3, condTop - 1, r.right - 8, MIN(condBottom, 197)), 19);
+	if (_hudCharCursor == 19) {
+		// Redraw over the highlight
+		drawText(rx, condTop, "Condition", TS_HEAD);
+		n = 0;
+		for (int i = 0; i < NO_CONDITION; ++i) {
+			if (!c._conditions[i])
+				continue;
+			const int cx = rx + (n % 2) * (rw / 2), cy = y + (n / 2) * 9;
+			if (cy < 196)
+				drawText(cx, cy, fitText(condNames[i], rw / 2 - 4), TS_BAD);
+			++n;
+		}
+		if (!n)
+			drawText(rx, y, condNames[NO_CONDITION], TS_OK);
+	}
+
+	// Experience, age, skills and awards
+	y = 196;
+	const int cw = (r.right - 10 - lx) / 4;
+	struct InfoCell { int icon, cell; const char *label; Common::String value, sub; };
+	const uint next = c.nextExperienceLevel();
+	const int age = c.getAge(), baseAge = c.getAge(true);
+	InfoCell cells[4] = {
+		{ 30, 15, "Experience", Common::String::format("%u", c.getCurrentExperience()),
+			c.experienceToNextLevel() ? Common::String::format("Next %u", next) : Common::String("Can train") },
+		{ 14, 7, "Age", Common::String::format("%d", age),
+			age != baseAge ? Common::String::format("Base %d", baseAge) : Common::String() },
+		{ 26, 13, "Skills", Common::String::format("%d", c.getNumSkills()), Common::String() },
+		{ 28, 14, "Awards", Common::String::format("%d", c.getNumAwards()), Common::String() }
+	};
+	for (int i = 0; i < 4; ++i) {
+		const int cx = lx + i * cw;
+		cellZone(Common::Rect(cx - 3, y - 1, cx + cw - 4, y + 22), cells[i].cell);
+		drawViewIcon(cells[i].icon, cx, y);
+		drawText(cx + 28, y + 1, cells[i].label, TS_HEAD);
+		drawText(cx + 28, y + 11, cells[i].value, TS_INK);
+		if (!cells[i].sub.empty())
+			drawText(cx + 28 + textWidth(cells[i].value) + 6, y + 11, cells[i].sub,
+				i == 0 && !c.experienceToNextLevel() ? TS_BLUE : TS_DIM);
+	}
+
+	// Buttons
+	y = 225;
+	struct SheetButton { int icon; const char *label; int tx, ty; };
+	static const SheetButton BUTTONS[4] = {
+		{ 40, "Items", 297, 21 }, { 42, "Quick ref", 297, 53 },
+		{ 44, "Exchange", 297, 85 }, { 46, "Exit", 297, 117 }
+	};
+	for (int i = 0; i < 4; ++i) {
+		const int bx = lx + i * cw;
+		addZone(Common::Rect(bx - 3, y - 1, bx + cw - 4, y + 22), BUTTONS[i].tx, BUTTONS[i].ty);
+		drawViewIcon(BUTTONS[i].icon, bx, y);
+		drawText(bx + 28, y + 6, BUTTONS[i].label, TS_HEAD, false);
+	}
 }
 
 void Screen::drawCharacterBreakdown() {

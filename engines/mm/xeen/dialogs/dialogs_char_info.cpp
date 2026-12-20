@@ -90,10 +90,20 @@ void CharacterInfo::execute(int charIndex) {
 	intf.highlightChar(charIndex);
 	_vm->_screen->_hudCharacter = c;
 	Window &w = windows[24];
-	w.open();
+
+	// In the 16:9 layout the screen draws the character sheet itself, over
+	// the view, and clicks on it are passed on as clicks on the original
+	// buttons
+	const bool hudSheet = _vm->_screen->isLayoutActive();
+	_vm->_screen->_hudCharSheet = hudSheet;
+	_vm->_screen->_hudCharCursor = _cursorCell;
+	if (!hudSheet)
+		w.open();
 
 	do {
-		if (redrawFlag) {
+		if (redrawFlag && hudSheet) {
+			redrawFlag = false;
+		} else if (redrawFlag) {
 			Common::String charDetails = loadCharacterDetails(*c);
 			Common::String ttsMessage;
 			w.writeString(Common::String::format(Res.CHARACTER_TEMPLATE, charDetails.c_str()), false, &ttsMessage);
@@ -259,7 +269,9 @@ void CharacterInfo::execute(int charIndex) {
 	} while (!_vm->shouldExit());
 exit:
 	_vm->_screen->_hudCharacter = nullptr;
-	w.close();
+	_vm->_screen->_hudCharSheet = false;
+	if (!hudSheet)
+		w.close();
 	intf.unhighlightChar();
 	_vm->_mode = oldMode;
 	_vm->_combat->_itemFlag = false;
@@ -297,32 +309,36 @@ void CharacterInfo::loadDrawStructs() {
 }
 
 void CharacterInfo::addButtons() {
-	addButton(Common::Rect(10, 24, 34, 44), 1001, &_iconSprites, kCharacterInfoMight);
-	addButton(Common::Rect(10, 47, 34, 67), 1002, &_iconSprites, kCharacterInfoIntellect);
-	addButton(Common::Rect(10, 70, 34, 90), 1003, &_iconSprites, kCharacterInfoPersonality);
-	addButton(Common::Rect(10, 93, 34, 113), 1004, &_iconSprites, kCharacterInfoEndurance);
-	addButton(Common::Rect(10, 116, 34, 136), 1005, &_iconSprites, kCharacterInfoSpeed);
-	addButton(Common::Rect(61, 24, 85, 44), 1006, &_iconSprites, kCharacterInfoAccuracy);
-	addButton(Common::Rect(61, 47, 85, 67), 1007, &_iconSprites, kCharacterInfoLuck);
-	addButton(Common::Rect(61, 70, 85, 90), 1008, &_iconSprites, kCharacterInfoAge);
-	addButton(Common::Rect(61, 93, 85, 113), 1009, &_iconSprites, kCharacterInfoLevel);
-	addButton(Common::Rect(61, 116, 85, 136), 1010, &_iconSprites, kCharacterInfoAC);
-	addButton(Common::Rect(112, 24, 136, 44), 1011, &_iconSprites, kCharacterInfoHP);
-	addButton(Common::Rect(112, 47, 136, 67), 1012, &_iconSprites, kCharacterInfoSP);
-	addButton(Common::Rect(112, 70, 136, 90), 1013, &_iconSprites, kCharacterInfoResistances);
-	addButton(Common::Rect(112, 93, 136, 113), 1014, &_iconSprites, kCharacterInfoSkills);
-	addButton(Common::Rect(112, 116, 136, 136), 1015, &_iconSprites, kCharacterInfoAwards);
-	addButton(Common::Rect(177, 24, 201, 44), 1016, &_iconSprites, kCharacterInfoExperience);
-	addButton(Common::Rect(177, 47, 201, 67), 1017, &_iconSprites, kCharacterInfoPartyGold);
-	addButton(Common::Rect(177, 70, 201, 90), 1018, &_iconSprites, kCharacterInfoPartyGems);
-	addButton(Common::Rect(177, 93, 201, 113), 1019, &_iconSprites, kCharacterInfoPartyFood);
-	addButton(Common::Rect(177, 116, 201, 136), 1020, &_iconSprites, kCharacterInfoCondition);
+	// The 16:9 layout draws its own sheet, so the buttons mustn't draw their
+	// pressed state into the original screen
+	SpriteResource *spr = _vm->_screen->isLayoutActive() ? nullptr : &_iconSprites;
 
-	addButton(Common::Rect(285, 11, 309, 31), Res.KeyConstants.DialogsCharInfo.KEY_ITEM, &_iconSprites, kCharacterInfoItem);
-	addButton(Common::Rect(285, 43, 309, 63), Res.KeyConstants.DialogsCharInfo.KEY_QUICK, &_iconSprites, kCharacterInfoQuickRef);
-	addButton(Common::Rect(285, 75, 309, 95), Res.KeyConstants.DialogsCharInfo.KEY_EXCHANGE, &_iconSprites, kCharacterInfoExchange);
+	addButton(Common::Rect(10, 24, 34, 44), 1001, spr, kCharacterInfoMight);
+	addButton(Common::Rect(10, 47, 34, 67), 1002, spr, kCharacterInfoIntellect);
+	addButton(Common::Rect(10, 70, 34, 90), 1003, spr, kCharacterInfoPersonality);
+	addButton(Common::Rect(10, 93, 34, 113), 1004, spr, kCharacterInfoEndurance);
+	addButton(Common::Rect(10, 116, 34, 136), 1005, spr, kCharacterInfoSpeed);
+	addButton(Common::Rect(61, 24, 85, 44), 1006, spr, kCharacterInfoAccuracy);
+	addButton(Common::Rect(61, 47, 85, 67), 1007, spr, kCharacterInfoLuck);
+	addButton(Common::Rect(61, 70, 85, 90), 1008, spr, kCharacterInfoAge);
+	addButton(Common::Rect(61, 93, 85, 113), 1009, spr, kCharacterInfoLevel);
+	addButton(Common::Rect(61, 116, 85, 136), 1010, spr, kCharacterInfoAC);
+	addButton(Common::Rect(112, 24, 136, 44), 1011, spr, kCharacterInfoHP);
+	addButton(Common::Rect(112, 47, 136, 67), 1012, spr, kCharacterInfoSP);
+	addButton(Common::Rect(112, 70, 136, 90), 1013, spr, kCharacterInfoResistances);
+	addButton(Common::Rect(112, 93, 136, 113), 1014, spr, kCharacterInfoSkills);
+	addButton(Common::Rect(112, 116, 136, 136), 1015, spr, kCharacterInfoAwards);
+	addButton(Common::Rect(177, 24, 201, 44), 1016, spr, kCharacterInfoExperience);
+	addButton(Common::Rect(177, 47, 201, 67), 1017, spr, kCharacterInfoPartyGold);
+	addButton(Common::Rect(177, 70, 201, 90), 1018, spr, kCharacterInfoPartyGems);
+	addButton(Common::Rect(177, 93, 201, 113), 1019, spr, kCharacterInfoPartyFood);
+	addButton(Common::Rect(177, 116, 201, 136), 1020, spr, kCharacterInfoCondition);
 
-	addButton(Common::Rect(285, 107, 309, 127), Common::KEYCODE_ESCAPE, &_iconSprites, kCharacterInfoExit);
+	addButton(Common::Rect(285, 11, 309, 31), Res.KeyConstants.DialogsCharInfo.KEY_ITEM, spr, kCharacterInfoItem);
+	addButton(Common::Rect(285, 43, 309, 63), Res.KeyConstants.DialogsCharInfo.KEY_QUICK, spr, kCharacterInfoQuickRef);
+	addButton(Common::Rect(285, 75, 309, 95), Res.KeyConstants.DialogsCharInfo.KEY_EXCHANGE, spr, kCharacterInfoExchange);
+
+	addButton(Common::Rect(285, 107, 309, 127), Common::KEYCODE_ESCAPE, spr, kCharacterInfoExit);
 	addPartyButtons(_vm);
 }
 
@@ -391,6 +407,11 @@ Common::String CharacterInfo::loadCharacterDetails(const Character &c) {
 void CharacterInfo::showCursor(bool flag) {
 	const int CURSOR_X[5] = { 9, 60, 111, 176, 0 };
 	const int CURSOR_Y[5] = { 23, 46, 69, 92, 115 };
+
+	// The 16:9 layout highlights the selected line instead
+	_vm->_screen->_hudCharCursor = _cursorCell;
+	if (_vm->_screen->_hudCharSheet)
+		return;
 
 	if (_cursorCell < 20) {
 		_iconSprites.draw(0, flag ? 49 : 48,

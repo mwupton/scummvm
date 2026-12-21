@@ -1295,12 +1295,12 @@ void TempleLocation::speakTextAndButtons(const Common::String &text) {
 /*------------------------------------------------------------------------*/
 
 /**
- * Gold cost to train from the given level. Above level 50 the original
- * quadratic cost (10 * level^2) would need far more gold than the game holds,
- * so from there it grows linearly instead.
+ * Gold cost to train from the given level. The original 10 * level^2 is kept
+ * up to level 20 (4,000 gold); after that it rises by 50 gold per level, so a
+ * whole party can afford to reach level 200 with the gold found in the game.
  */
 static uint trainingCost(uint level) {
-	return level < 50 ? level * level * 10 : level * 50;
+	return level <= 20 ? level * level * 10 : 4000 + (level - 20) * 50;
 }
 
 TrainingLocation::TrainingLocation() : BaseLocation(TRAINING) {

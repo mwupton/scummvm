@@ -76,6 +76,7 @@ void MapDialog::execute() {
 	}
 
 	windows[5].open();
+	_vm->_screen->setMapActive(true);
 	bool drawFlag = true;
 
 #ifdef USE_TTS
@@ -123,6 +124,7 @@ void MapDialog::execute() {
 	_vm->stopTextToSpeech();
 #endif
 	events.clearEvents();
+	_vm->_screen->setMapActive(false);
 	windows[5].close();
 }
 

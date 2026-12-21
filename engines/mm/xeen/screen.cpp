@@ -107,6 +107,7 @@ Screen::Screen(XeenEngine *vm) : _vm(vm) {
 	_hudTeleportActive = false;
 	_hudTeleportSel = 0;
 	_hudJournalActive = false;
+	_hudMapActive = false;
 	_hudJournalSel = 0;
 	_hudJournalTab = 0;
 	_hudItemCategory = 0;
@@ -233,9 +234,46 @@ void Screen::composeFrame() {
 
 	drawBorderPieces();
 
-	// Open dialogs at their original size over the view
-	for (const Common::Rect &r : _overlays)
+	// Open dialogs at their original size over the view. The automap is
+	// enlarged instead
+	const Common::Rect mapWin = _vm->_windows ? (*_vm->_windows)[5].getBounds() : Common::Rect();
+	for (const Common::Rect &r : _overlays) {
+		if (_hudMapActive && r == mapWin)
+			continue;
 		_frame.blitFrom(*this, r, Common::Point(HUD_DIALOG_X + r.left, HUD_DIALOG_Y + r.top));
+	}
+	if (_hudMapActive)
+		drawBigMap();
+}
+
+void Screen::drawBigMap() {
+	// The automap's 16x16 tiles of 10x8 pixels, each drawn 16x16, in a
+	// 256x256 square centered in the view area
+	const int MAP_X = 80, MAP_Y = 38, TILES = 16, TW = 10, TH = 8, SIZE = 16;
+	const int grid = TILES * SIZE, border = 10;
+	const int left = HUD_LEFT_W + (HUD_RIGHT_X - HUD_LEFT_W - grid) / 2;
+	const int top = (HUD_VIEW_H - grid) / 2;
+
+	const Common::Rect outer(left - border, top - border, left + grid + border, top + grid + border);
+	_frame.fillRect(outer, _dark);
+	for (int i = 0; i < 3; ++i) {
+		const Common::Rect r(outer.left + i * 3, outer.top + i * 3, outer.right - i * 3, outer.bottom - i * 3);
+		if (i != 1)
+			_frame.frameRect(r, _gold);
+	}
+
+	int srcX[SIZE], srcY[SIZE];
+	for (int i = 0; i < SIZE; ++i) {
+		srcX[i] = i * TW / SIZE;
+		srcY[i] = i * TH / SIZE;
+	}
+	for (int dy = 0; dy < grid; ++dy) {
+		const int sy = MAP_Y + (dy / SIZE) * TH + srcY[dy % SIZE];
+		const byte *src = (const byte *)getBasePtr(0, sy);
+		byte *dest = (byte *)_frame.getBasePtr(left, top + dy);
+		for (int dx = 0; dx < grid; ++dx)
+			dest[dx] = src[MAP_X + (dx / SIZE) * TW + srcX[dx % SIZE]];
+	}
 }
 
 void Screen::drawBorderPieces() {

@@ -1287,15 +1287,20 @@ const SpellDamageInfo SPELL_DAMAGE[] = {
 	SD(MS_BeastMaster, "Control beasts", SR_GROUP, 0, 0, false),
 	SD(MS_DragonSleep, "Sleep dragons", SR_SINGLE, 0, 0, false),
 	SD(MS_FingerOfDeath, "Instant kill", SR_GROUP, 0, 0, false),
-	SD(MS_GolemStopper, "Stop golems", SR_SINGLE, 0, 0, false),
+	SD(MS_GolemStopper, "Golems only", SR_SINGLE, 0, 0, false),
 	SD(MS_HolyWord, "Holy (undead)", SR_GROUP, 0, 0, false),
 	SD(MS_Hynotize, "Hypnotize", SR_GROUP, 0, 0, false),
-	SD(MS_InsectSpray, "Insects", SR_GROUP, 0, 0, false),
+	SD(MS_InsectSpray, "Insects only", SR_GROUP, 0, 0, false),
 	SD(MS_MagicArrow, "Magic", SR_SINGLE, 0, 0, false),
 	SD(MS_MassDistortion, "Halve HP", SR_GROUP, 0, 0, false),
-	SD(MS_Pain, "Pain", SR_GROUP, 0, 0, false),
+	SD(MS_Pain, "Physical", SR_GROUP, 0, 0, false),
 	SD(MS_Sleep, "Sleep", SR_GROUP, 0, 0, false),
-	SD(MS_TurnUndead, "Turn undead", SR_GROUP, 0, 0, false)
+	SD(MS_TurnUndead, "Undead only", SR_GROUP, 0, 0, false),
+	// Healing
+	SD(MS_CureWounds, "Healing", SR_SINGLE, 0, 0, false),
+	SD(MS_FirstAid, "Healing", SR_SINGLE, 0, 0, false),
+	SD(MS_NaturesCure, "Healing", SR_SINGLE, 0, 0, false),
+	SD(MS_PowerCure, "Healing", SR_SINGLE, 0, 0, false)
 };
 #undef SD
 
@@ -1315,20 +1320,11 @@ const char *rangeName(SpellRange r) {
 	}
 }
 
-const char *rangeShort(SpellRange r) {
-	switch (r) {
-	case SR_SINGLE: return "One";
-	case SR_GROUP: return "Grp";
-	case SR_ALL: return "All";
-	default: return "-";
-	}
-}
-
-Common::String damageText(const SpellDamageInfo &d, int level) {
-	if (d._max == 0)
+Common::String damageText(const Spells &spells, const Character &c, int spellId) {
+	int lo, hi;
+	bool healing;
+	if (!spells.getSpellPowerRange(c, spellId, lo, hi, healing))
 		return "effect";
-	int lo = d._perLevel ? d._min * level : d._min;
-	int hi = d._perLevel ? d._max * level : d._max;
 	return lo == hi ? Common::String::format("%d", lo) : Common::String::format("%d-%d", lo, hi);
 }
 
@@ -1392,20 +1388,22 @@ void Screen::drawSpellInfo() {
 
 	// All attack spells the character knows
 	int x = a.left + 8, y = a.top + 6;
-	drawText(x, y, Common::String::format("Attack spells (level %d)", level), TS_HEAD);
+	drawText(x, y, Common::String::format("Damage and healing (level %d)", level), TS_HEAD);
 	y += 11;
 	Common::Array<int> attack;
-	for (uint i = 0; i < _hudSpellIds.size(); ++i)
-		if (findSpellDamage(_hudSpellIds[i]))
+	for (uint i = 0; i < _hudSpellIds.size(); ++i) {
+		int lo, hi;
+		bool healing;
+		if (spells.getSpellPowerRange(c, _hudSpellIds[i], lo, hi, healing))
 			attack.push_back(i);
+	}
 	const int rows = MAX((a.bottom - 6 - y) / 9, 1);
 	const int colW = (a.width() - 16) / (attack.size() > (uint)rows ? 2 : 1);
 	for (uint n = 0; n < attack.size() && (int)n < rows * 2; ++n) {
 		int i = attack[n];
-		const SpellDamageInfo *d = findSpellDamage(_hudSpellIds[i]);
 		bool sel = i == _hudSpellSelected;
 		int cx = x + (n / rows) * colW, cy = y + (n % rows) * 9;
-		Common::String dmg = Common::String::format("%s %s", rangeShort(d->_range), damageText(*d, level).c_str());
+		Common::String dmg = damageText(spells, c, _hudSpellIds[i]);
 		int dw = textWidth(dmg);
 		drawText(cx, cy, fitText(spells._spellNames[_hudSpellIds[i]], colW - dw - 8), sel ? TS_HEAD : TS_INK);
 		drawTextRight(cx + colW - 6, cy, dmg, sel ? TS_HEAD : TS_OK);
@@ -1425,7 +1423,7 @@ void Screen::drawSpellInfo() {
 	int spellId = _hudSpellIds[_hudSpellSelected];
 	drawText(x, y, fitText(spells._spellNames[spellId], b.width() - 16), TS_INK, false);
 	y += 11;
-	drawText(x, y, Common::String::format("SP cost %d", spells.calcSpellPoints(spellId, c.getSpellsExpenseFactor())), TS_INK);
+	drawText(x, y, Common::String::format("SP cost %d", spells.calcSpellPoints(spellId, level)), TS_INK);
 	y += 10;
 	const SpellDamageInfo *d = findSpellDamage(spellId);
 	if (!d) {
@@ -1442,11 +1440,13 @@ void Screen::drawSpellInfo() {
 	y += 10;
 	drawText(x, y, rangeName(d->_range), TS_INK);
 	y += 10;
-	if (d->_max) {
-		drawText(x, y, Common::String::format("Damage %s", damageText(*d, level).c_str()), TS_HEAD);
+	int lo, hi;
+	bool healing;
+	if (spells.getSpellPowerRange(c, spellId, lo, hi, healing)) {
+		drawText(x, y, Common::String::format("%s %s", healing ? "Heals" : "Damage",
+			damageText(spells, c, spellId).c_str()), TS_HEAD);
 		y += 10;
-		drawText(x, y, d->_perLevel ? Common::String::format("%d-%d x level %d", d->_min, d->_max, level)
-			: Common::String("Fixed, not level based"), TS_DIM);
+		drawText(x, y, Common::String::format("Bonus +%d%%", spells.getSpellPowerBonus(c)), TS_DIM);
 	}
 }
 

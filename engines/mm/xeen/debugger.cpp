@@ -36,6 +36,7 @@ Debugger::Debugger(XeenEngine *vm) : GUI::Debugger(), _vm(vm),
 	registerCmd("dump", WRAP_METHOD(Debugger, cmdDump));
 	registerCmd("gold", WRAP_METHOD(Debugger, cmdGold));
 	registerCmd("gems", WRAP_METHOD(Debugger, cmdGems));
+	registerCmd("level", WRAP_METHOD(Debugger, cmdLevel));
 	registerCmd("map", WRAP_METHOD(Debugger, cmdMap));
 	registerCmd("pos", WRAP_METHOD(Debugger, cmdPos));
 	registerCmd("invincible", WRAP_METHOD(Debugger, cmdInvincible));
@@ -143,6 +144,23 @@ bool Debugger::cmdGems(int argc, const char **argv) {
 		party._gems = strToInt(argv[1]);
 		if (argc > 2)
 			party._bankGems = strToInt(argv[2]);
+	}
+
+	return true;
+}
+
+bool Debugger::cmdLevel(int argc, const char **argv) {
+	Party &party = *_vm->_party;
+	if (argc < 2) {
+		debugPrintf("Usage: level <level>\n");
+		return true;
+	}
+
+	for (uint i = 0; i < party._activeParty.size(); ++i) {
+		Character &c = party._activeParty[i];
+		c._level._permanent = strToInt(argv[1]);
+		c._currentHp = c.getMaxHP();
+		c._currentSp = c.getMaxSP();
 	}
 
 	return true;

@@ -133,6 +133,7 @@ Combat::Combat(XeenEngine *vm): _vm(vm), _missVoc("miss.voc") {
 	_oldCharacter = nullptr;
 	_shootType = ST_0;
 	_monsterDamage = 0;
+	_spellPower = 0;
 	_weaponDamage = 0;
 	_weaponDie = _weaponDice = 0;
 	_weaponElemMaterial = 0;
@@ -1238,7 +1239,7 @@ void Combat::attack(Character &c, RangeType rangeType) {
 						break;
 					case DT_UNDEAD:
 						if (monsterData._monsterType == MONSTER_UNDEAD)
-							damage = 25;
+							damage = _spellPower ? _spellPower : 25;
 						else
 							rangeType = RT_ALL;
 						attack2(damage, rangeType);
@@ -1255,7 +1256,7 @@ void Combat::attack(Character &c, RangeType rangeType) {
 						break;
 					case DT_GOLEMSTOPPER:
 						if (monsterData._monsterType == MONSTER_GOLEM) {
-							attack2(100, rangeType);
+							attack2(_spellPower ? _spellPower : 100, rangeType);
 						}
 						break;
 					case DT_HYPNOTIZE:
@@ -1266,11 +1267,11 @@ void Combat::attack(Character &c, RangeType rangeType) {
 						break;
 					case DT_INSECT_SPRAY:
 						if (monsterData._monsterType == MONSTER_INSECT) {
-							attack2(25, rangeType);
+							attack2(_spellPower ? _spellPower : 25, rangeType);
 						}
 						break;
 					case DT_MAGIC_ARROW:
-						attack2(8, rangeType);
+						attack2(_spellPower ? _spellPower : 8, rangeType);
 						break;
 					default:
 						break;

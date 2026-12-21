@@ -151,6 +151,12 @@ private:
 	void wizardEye();
 
 	void frostbite2();
+
+	/**
+	 * Rolls the damage/healing of a spell for the current caster, with level scaling and bonuses
+	 */
+	int rollSpellPower(int spellId);
+
 public:
 	Common::StringArray _spellNames;
 	int _lastCaster;
@@ -159,7 +165,21 @@ public:
 
 	int calcSpellCost(int spellId, int expenseFactor) const;
 
-	int calcSpellPoints(int spellId, int expenseFactor) const;
+	/**
+	 * Returns the SP cost of a spell for a caster of the given level
+	 */
+	int calcSpellPoints(int spellId, int level) const;
+
+	/**
+	 * Percentage bonus to damage and healing from the caster's casting stat and skill
+	 */
+	int getSpellPowerBonus(const Character &c) const;
+
+	/**
+	 * Returns the damage (or healing) a character would currently do with a spell,
+	 * before monster resistances. Returns false if the spell doesn't damage or heal.
+	 */
+	bool getSpellPowerRange(const Character &c, int spellId, int &lo, int &hi, bool &healing) const;
 
 	/**
 	 * Cast a spell associated with an item

@@ -118,6 +118,7 @@ Screen::Screen(XeenEngine *vm) : _vm(vm) {
 	_boostValue = 0;
 	_baseCacheValid = false;
 	_layoutActive = false;
+	_classicDepth = 0;
 	_batDepthValid = false;
 	Common::fill(&_boostBefore[0], &_boostBefore[6], 0);
 	Common::fill(&_artPal[0], &_artPal[PALETTE_SIZE], 0);
@@ -137,7 +138,7 @@ Screen::Screen(XeenEngine *vm) : _vm(vm) {
 bool Screen::layoutWanted(bool &fullScreen) {
 	fullScreen = false;
 	_overlays.clear();
-	if (_vm->_mode == MODE_STARTUP || _vm->_gameMode == GMODE_MENU || _vm->_gameMode == GMODE_STARTUP
+	if (_classicDepth > 0 || _vm->_mode == MODE_STARTUP || _vm->_gameMode == GMODE_MENU || _vm->_gameMode == GMODE_STARTUP
 			|| !_vm->_party || _vm->_party->_activeParty.empty() || !_vm->_windows)
 		return false;
 
@@ -1847,6 +1848,8 @@ void Screen::restoreBackground(int slot) {
 }
 
 bool Screen::doScroll(bool rollUp, bool fadeInFlag) {
+	// The scroll is drawn over the whole original screen
+	ClassicDisplay classic(this);
 	Screen &screen = *_vm->_screen;
 	EventsManager &events = *_vm->_events;
 	const int SCROLL_L[8] = { 29, 23, 15, -5, -11, -23, -49, -71 };

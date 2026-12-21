@@ -62,6 +62,8 @@ PartyDialog::PartyDialog(XeenEngine *vm) : ButtonContainer(vm),
 }
 
 void PartyDialog::show(XeenEngine *vm) {
+	// The party screen and character creation use the whole original screen
+	ClassicDisplay classic(vm->_screen);
 	PartyDialog *dlg = new PartyDialog(vm);
 	dlg->execute();
 	delete dlg;

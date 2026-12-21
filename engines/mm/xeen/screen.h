@@ -103,6 +103,7 @@ private:
 	Graphics::ManagedSurface _baseCache;
 	bool _baseCacheValid;
 	bool _layoutActive;
+	int _classicDepth;
 	Common::Array<Common::Rect> _overlays;
 	uint32 _hudLastUpdate;
 	byte nearestColor(const byte *pal, int r, int g, int b) const;
@@ -243,6 +244,15 @@ public:
 	bool isLayoutActive() const { return _layoutActive; }
 
 	/**
+	 * While at least one ClassicDisplay is alive, the original 320x200 screen
+	 * is shown centered instead of the 16:9 layout. Used for displays drawn
+	 * for the whole original screen, such as the scroll animation and the
+	 * party and character creation screens
+	 */
+	void pushClassic() { ++_classicDepth; }
+	void popClassic() { if (_classicDepth > 0) --_classicDepth; }
+
+	/**
 	 * If the position is over one of the extra action buttons, returns the key
 	 * that the button stands for
 	 */
@@ -320,6 +330,17 @@ public:
 	 * @returns		True if key or mouse pressed
 	 */
 	bool doScroll(bool rollUp, bool fadeInFlag);
+};
+
+/**
+ * Shows the original screen centered for as long as it exists
+ */
+class ClassicDisplay {
+private:
+	Screen *_screen;
+public:
+	ClassicDisplay(Screen *screen) : _screen(screen) { _screen->pushClassic(); }
+	~ClassicDisplay() { _screen->popClassic(); }
 };
 
 } // End of namespace Xeen

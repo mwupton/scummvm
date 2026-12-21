@@ -1532,7 +1532,7 @@ void Combat::attack2(int damage, RangeType rangeType) {
 			if (itemDrop) {
 				if (MONSTER_ITEM_RANGES[itemDrop - 1] >= _vm->getRandomNumber(1, 100)) {
 					Character tempChar;
-					int category = tempChar.makeItem(itemDrop, 0, 0);
+					int category = tempChar.makeItem(itemDrop, 0, 0, true);
 
 					switch (category) {
 					case CATEGORY_WEAPON:

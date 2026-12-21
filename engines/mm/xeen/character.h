@@ -333,7 +333,7 @@ public:
 	/**
 	 * Creates an item and adds it to the inventory
 	 */
-	ItemCategory makeItem(int p1, int itemIndex, int p3);
+	ItemCategory makeItem(int p1, int itemIndex, int p3, bool topTier = false);
 
 	/**
 	 * Add hit points to a character

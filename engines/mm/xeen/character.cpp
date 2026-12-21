@@ -972,7 +972,7 @@ int Character::getNumAwards() const {
 	return total;
 }
 
-ItemCategory Character::makeItem(int itemLevel, int itemIndex, int reason) {
+ItemCategory Character::makeItem(int itemLevel, int itemIndex, int reason, bool topTier) {
 	assert(1 <= itemLevel && itemLevel <= 7);
 	assert(0 <= itemIndex && itemIndex < CHAR_ITEMS_TOTAL);
 
@@ -1122,6 +1122,12 @@ ItemCategory Character::makeItem(int itemLevel, int itemIndex, int reason) {
 		break;
 	}
 
+	// Loot always gets the best enchantment its item level allows, rather
+	// than a random one from the level's range
+	auto pick = [&](int lo, int hi) {
+		return topTier ? hi : vm->getRandomNumber(lo, hi);
+	};
+
 	if (itemLevel != 1 || category == CATEGORY_MISC) {
 		int rn, enchantmentSubtype, r1, r2;
 		switch (enchantmentType) {
@@ -1143,7 +1149,7 @@ ItemCategory Character::makeItem(int itemLevel, int itemIndex, int reason) {
 
 			r1 = Res.MAKE_ITEM_ARR2[enchantmentSubtype][itemLevel - 1][0];
 			r2 = Res.MAKE_ITEM_ARR2[enchantmentSubtype][itemLevel - 1][1];
-			element = Res.MAKE_ITEM_ARR1[enchantmentSubtype] + vm->getRandomNumber(r1, r2);
+			element = Res.MAKE_ITEM_ARR1[enchantmentSubtype] + pick(r1, r2);
 			break;
 		case ENCHANTMENT_TYPE_ATTR_BONUS:
 			rn = vm->getRandomNumber(1, 100);
@@ -1175,16 +1181,16 @@ ItemCategory Character::makeItem(int itemLevel, int itemIndex, int reason) {
 
 				r1 = Res.MAKE_ITEM_ARR3[enchantmentSubtype][itemLevel - 1][0];
 				r2 = Res.MAKE_ITEM_ARR3[enchantmentSubtype][itemLevel - 1][1];
-				attrBonus = SUBTYPE_OFFSETS[enchantmentSubtype] + vm->getRandomNumber(r1, r2);
+				attrBonus = SUBTYPE_OFFSETS[enchantmentSubtype] + pick(r1, r2);
 			}
 			break;
 
 		case ENCHANTMENT_TYPE_MATERIAL:
 
-			enchantmentSubtype = itemLevel == 7 || vm->getRandomNumber(1, 100) > 70 ? 1 : 0;
+			enchantmentSubtype = topTier || itemLevel == 7 || vm->getRandomNumber(1, 100) > 70 ? 1 : 0;
 			r1 = Res.MAKE_ITEM_ARR4[enchantmentSubtype][itemLevel - 1][0];
 			r2 = Res.MAKE_ITEM_ARR4[enchantmentSubtype][itemLevel - 1][1];
-			material = vm->getRandomNumber(r1, r2);
+			material = pick(r1, r2);
 
 			// Change from common/rare to rare/precious
 			if (enchantmentSubtype)
@@ -1195,6 +1201,7 @@ ItemCategory Character::makeItem(int itemLevel, int itemIndex, int reason) {
 			r1 = Res.MAKE_ITEM_ARR5[itemLevel][0];
 			r2 = Res.MAKE_ITEM_ARR5[itemLevel][1];
 
+			// The powers of wands and such aren't ranked, so they stay random
 			miscId = vm->getRandomNumber(r1, r2);
 			miscCharges = vm->getRandomNumber(1, 8);
 			break;

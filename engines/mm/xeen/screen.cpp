@@ -29,6 +29,7 @@
 #include "graphics/fontman.h"
 #include "mm/xeen/xeen.h"
 #include "mm/xeen/spells.h"
+#include "mm/xeen/files.h"
 #include "mm/xeen/hud_art.h"
 
 namespace MM {
@@ -1611,10 +1612,17 @@ void Screen::drawItemBreakdown() {
 	}
 
 	// Compare the selected item, or show the equipped weapon's damage
-	if (_hudItemSelected && !_hudItemSelected->empty() &&
-			(_hudItemCategory == CATEGORY_WEAPON || _hudItemCategory == CATEGORY_ARMOR)) {
-		drawItemCompare(b);
-		return;
+	if (_hudItemSelected && !_hudItemSelected->empty()) {
+		if (_hudItemCategory == CATEGORY_WEAPON || _hudItemCategory == CATEGORY_ARMOR) {
+			drawItemCompare(b);
+			return;
+		} else if (_hudItemCategory == CATEGORY_ACCESSORY) {
+			drawAccessoryInfo(b);
+			return;
+		} else if (_hudItemCategory == CATEGORY_MISC) {
+			drawMiscInfo(b);
+			return;
+		}
 	}
 
 	x = b.left + 8;
@@ -1675,6 +1683,91 @@ void Screen::drawItemBreakdown() {
 	int lo = MAX(minDmg + flatBonus, 1) * mult, hi = MAX(maxDmg + flatBonus, 1) * mult;
 	drawText(x, y, "Per hit", TS_HEAD);
 	drawTextRight(b.right - 8, y, Common::String::format("%d - %d", lo, hi), TS_HEAD);
+}
+
+void Screen::drawAccessoryInfo(const Common::Rect &r) {
+	const XeenItem &item = *_hudItemSelected;
+	int x = r.left + 8, y = r.top + 6;
+	Common::String name = Res.ACCESSORY_NAMES[MIN((int)item._id, 10)];
+	if (!name.empty())
+		name.setChar(toupper(name[0]), 0);
+	drawText(x, y, fitText(name, r.width() - 16), TS_HEAD);
+	y += 11;
+	if (item.isBad()) {
+		drawText(x, y, item._state._broken ? "Broken: no effect" : "Cursed: no effect", TS_BAD);
+		return;
+	}
+
+	// An accessory either resists an element or raises an attribute
+	bool any = false;
+	if (item._material < 36 && Res.ELEMENTAL_RESISTANCES[item._material] > 0) {
+		int e = ELEM_FIRE;
+		while (e < ELEM_MAGIC && Res.ELEMENTAL_CATEGORIES[e] < item._material)
+			++e;
+		drawElementIcon(x, y - 1, e);
+		drawText(x + 12, y, Common::String::format("%s resistance", Res.ELEMENTAL_NAMES[e]), TS_INK);
+		drawTextRight(r.right - 8, y, Common::String::format("%+d", Res.ELEMENTAL_RESISTANCES[item._material]), TS_OK);
+		any = true;
+	} else if (item._material >= 59 && item._material <= 130) {
+		drawText(x, y, Res.ATTRIBUTE_NAMES[item.getAttributeCategory()], TS_INK);
+		drawTextRight(r.right - 8, y, Common::String::format("%+d", Res.ATTRIBUTE_BONUSES[item._material - 59]), TS_OK);
+		any = true;
+	}
+	if (!any)
+		drawText(x, y, "No magical bonus", TS_DIM);
+	y += 11;
+	drawText(x, y, item.isEquipped() ? "Equipped" : "Applies while equipped", TS_DIM);
+}
+
+void Screen::drawMiscInfo(const Common::Rect &r) {
+	const Character &c = *_hudItemCharacter;
+	const XeenItem &item = *_hudItemSelected;
+	Spells &spells = *_vm->_spells;
+	int x = r.left + 8, y = r.top + 6;
+	if (item.isBad()) {
+		drawText(x, y, item._state._broken ? "Broken: no effect" : "Cursed: no effect", TS_BAD);
+		return;
+	}
+	if (!item._id || item._id >= 74) {
+		drawText(x, y, "No magical power", TS_DIM);
+		return;
+	}
+
+	// Using the item casts a spell, at the level of the character using it
+	const int spellId = Res.MISC_SPELL_INDEX[item._id];
+	drawText(x, y, fitText(Common::String::format("Casts %s", spells._spellNames[spellId].c_str()), r.width() - 90), TS_HEAD);
+	drawTextRight(r.right - 8, y, Common::String::format("%d charge%s", item._state._counter,
+		item._state._counter == 1 ? "" : "s"), item._state._counter ? TS_OK : TS_BAD);
+	y += 11;
+	int lo, hi;
+	bool healing;
+	if (spells.getSpellPowerRange(c, spellId, lo, hi, healing)) {
+		drawText(x, y, Common::String::format("%s %s", healing ? "Heals" : "Damage",
+			lo == hi ? Common::String::format("%d", lo).c_str() : Common::String::format("%d - %d", lo, hi).c_str()),
+			healing ? TS_OK : TS_HEAD);
+		drawTextRight(r.right - 8, y, Common::String::format("at level %d", c.getCurrentLevel()), TS_DIM);
+		y += 11;
+	}
+
+	// The spell's description, as the guilds show it
+	if (_spellDescs.empty()) {
+		File f("spldesc.bin");
+		while (f.pos() < f.size())
+			_spellDescs.push_back(f.readString());
+	}
+	if (spellId < (int)_spellDescs.size()) {
+		Common::String desc;
+		for (const char *p = _spellDescs[spellId].c_str(); *p; ++p) {
+			if ((byte)*p >= ' ')
+				desc += *p;
+			else if (!desc.empty() && desc.lastChar() != ' ')
+				desc += ' ';
+		}
+		Common::Array<Common::String> lines;
+		wrapText(desc, r.width() - 16, lines);
+		for (uint i = 0; i < lines.size() && y + 9 <= r.bottom - 4; ++i, y += 9)
+			drawText(x, y, lines[i], TS_INK);
+	}
 }
 
 static const char *permanentBoostName(int mode) {

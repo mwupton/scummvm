@@ -110,6 +110,10 @@ BaseLocation::~BaseLocation() {
 
 	for (uint idx = 0; idx < _townSprites.size(); ++idx)
 		_townSprites[idx].clear();
+
+	// Close the location's text window, which the 16:9 layout would
+	// otherwise keep showing over the view
+	(*g_vm->_windows)[10].close();
 	intf.mainIconsPrint();
 	intf.unhighlightChar();
 }
@@ -962,6 +966,10 @@ Character *TavernLocation::doOptions(Character *c) {
 		farewell();
 		while (sound.isSoundPlaying())
 			events.wait(1);
+
+		// The tavern's text window isn't needed any more, and would otherwise
+		// stay open over the view after returning from the party screen
+		windows[10].close();
 
 		// Animate closing a scroll
 		doScroll(true, false);

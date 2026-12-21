@@ -87,6 +87,11 @@ public:
 
 	void resetHighlight();
 
+	/**
+	 * Returns the index of the highlighted character, or a negative value
+	 */
+	int getHighlightedChar() const { return _hiliteChar; }
+
 private:
 	void drawHitPoints(int charIndex);
 };

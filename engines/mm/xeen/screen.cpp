@@ -647,6 +647,11 @@ void Screen::drawPartyPanel() {
 	drawStone(Common::Rect(0, 0, HUD_LEFT_W, HUD_VIEW_H));
 
 	const Character *sel = _hudCharacter ? _hudCharacter : (_hudItemCharacter ? _hudItemCharacter : _hudSpellCaster);
+
+	// In combat, the character whose turn it is
+	Combat &combat = *_vm->_combat;
+	const int hilite = _vm->_interface->getHighlightedChar();
+	const int acting = (hilite >= 0 && combat._whosTurn == hilite) ? hilite : -1;
 	for (uint i = 0; i < party._activeParty.size() && i < 6; ++i) {
 		Character &c = party._activeParty[i];
 		const Common::Rect row = partyRow(i);
@@ -654,6 +659,12 @@ void Screen::drawPartyPanel() {
 		drawScroll(Common::Rect(x0, y, x1, y + 45));
 		if (&c == sel)
 			_hud.frameRect(Common::Rect(2, y, 36, y + 34), _gold);
+
+		if ((int)i == acting) {
+			// A double gold frame around the whole row
+			_hud.frameRect(Common::Rect(0, y - 2, HUD_LEFT_W, y + 47), _gold);
+			_hud.frameRect(Common::Rect(1, y - 1, HUD_LEFT_W - 1, y + 46), _gold);
+		}
 
 		drawText(x0 + 5, y + 4, fitText(c._name, x1 - x0 - 24), TS_HEAD);
 		drawTextRight(x1 - 5, y + 4, Common::String::format("F%d", i + 1), TS_INK);

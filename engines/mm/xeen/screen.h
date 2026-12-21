@@ -154,6 +154,9 @@ public:
 	int _hudSpellSelected;
 	void drawItemBreakdown();
 	void drawItemCompare(const Common::Rect &r);
+	void drawAccessoryInfo(const Common::Rect &r);
+	void drawMiscInfo(const Common::Rect &r);
+	Common::StringArray _spellDescs;
 	/**
 	 * Draws a 9x9 icon for an element (0 fire, 1 electricity, 2 cold, 3 poison,
 	 * 4 energy, 5 magic, 6 physical)

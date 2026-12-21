@@ -175,6 +175,7 @@ public:
 	DamageType _damageType;
 	Character *_oldCharacter;
 	int _monsterDamage;
+	int _spellPower;
 	int _weaponDamage;
 	int _weaponDie, _weaponDice;
 	int _weaponElemMaterial;

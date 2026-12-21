@@ -38,6 +38,12 @@ Spells::Spells(XeenEngine *vm) : _vm(vm) {
 
 	load();
 	loadMacro();
+
+	// Poison Volley and Moon Ray were too expensive for what they do
+	Res.SPELL_COSTS[51] = 12;
+	Res.SPELL_GEM_COST[51] = 3;
+	Res.SPELL_COSTS[48] = 35;
+	Res.SPELL_GEM_COST[48] = 4;
 }
 
 void Spells::load() {
@@ -60,9 +66,131 @@ int Spells::calcSpellCost(int spellId, int expenseFactor) const {
 		(amount * -500) << expenseFactor;
 }
 
-int Spells::calcSpellPoints(int spellId, int expenseFactor) const {
+namespace {
+
+struct SpellPower {
+	int _spellId;
+	int _lo, _hi;
+	bool _perLevel;		// Amount is multiplied by caster level
+	int _tier;			// Level at which a fixed amount is as listed, 0 for no level scaling
+	bool _healing;
+};
+
+// Damage and healing of every spell with a numeric effect
+const SpellPower SPELL_POWER[] = {
+	{ 0, 15, 15, false, 10, false },	// Acid Spray
+	{ 5, 2, 4, true, 0, false },		// Cold Ray
+	{ 10, 15, 15, false, 10, true },	// Cure Wounds
+	{ 11, 6, 14, true, 0, false },		// Dancing Sword
+	{ 14, 40, 40, false, 20, false },	// Deadly Swarm
+	{ 18, 150, 150, false, 40, false },	// Elemental Storm
+	{ 20, 2, 2, true, 0, false },		// Energy Blast
+	{ 22, 40, 40, false, 20, false },	// Fantastic Freeze
+	{ 23, 100, 100, false, 20, false },	// Fiery Flail
+	{ 25, 3, 7, true, 0, false },		// Fireball
+	{ 26, 6, 6, false, 10, true },		// First Aid
+	{ 27, 6, 6, false, 10, false },		// Flying Fist
+	{ 28, 35, 35, false, 10, false },	// Frostbite
+	{ 29, 100, 100, false, 20, false },	// Golem Stopper (golems only)
+	{ 35, 1000, 1000, false, 60, false },	// Implosion
+	{ 36, 250, 250, false, 40, false },	// Incinerate
+	{ 37, 250, 250, false, 50, false },	// Inferno
+	{ 38, 25, 25, false, 10, false },	// Insect Spray (insects only)
+	{ 43, 4, 6, true, 0, false },		// Lightning Bolt
+	{ 45, 8, 8, false, 10, false },		// Magic Arrow
+	{ 47, 150, 150, false, 30, false },	// Mega Volts
+	{ 48, 50, 50, false, 30, false },	// Moon Ray
+	{ 49, 25, 25, false, 20, true },	// Nature's Cure
+	{ 50, 20, 20, false, 10, false },	// Pain
+	{ 51, 40, 40, false, 10, false },	// Poison Volley
+	{ 52, 2, 12, true, 0, true },		// Power Cure
+	{ 54, 80, 80, false, 30, false },	// Prismatic Light
+	{ 60, 2, 2, true, 0, false },		// Shrapmetal
+	{ 62, 2, 2, true, 0, false },		// Sparks
+	{ 63, 500, 500, false, 70, false },	// Star Burst
+	{ 65, 200, 200, false, 60, false },	// Sun Ray
+	{ 72, 10, 10, false, 10, false },	// Toxic Cloud
+	{ 73, 25, 25, false, 10, false }	// Turn Undead (undead only)
+};
+
+const SpellPower *findSpellPower(int spellId) {
+	for (uint i = 0; i < ARRAYSIZE(SPELL_POWER); ++i) {
+		if (SPELL_POWER[i]._spellId == spellId)
+			return &SPELL_POWER[i];
+	}
+	return nullptr;
+}
+
+/**
+ * Percentage a fixed spell has grown for a caster level, 100 to 1000
+ */
+int tierMultiplier(const SpellPower *sp, int level) {
+	if (!sp || sp->_perLevel || !sp->_tier)
+		return 100;
+	return CLIP(level * 100 / sp->_tier, 100, 1000);
+}
+
+} // End of anonymous namespace
+
+int Spells::calcSpellPoints(int spellId, int level) const {
 	int amount = Res.SPELL_COSTS[spellId];
-	return (amount >= 0) ? amount : amount * -1 * expenseFactor;
+	if (amount < 0)
+		return amount * -1 * level;
+
+	// Fixed damage and healing spells cost a bit more as they grow stronger
+	int mult = tierMultiplier(findSpellPower(spellId), level);
+	return (amount * (100 + (mult - 100) * 2 / 5) + 50) / 100;
+}
+
+int Spells::getSpellPowerBonus(const Character &c) const {
+	Attribute attrib = (c._class == CLASS_SORCERER || c._class == CLASS_ARCHER) ?
+		INTELLECT : PERSONALITY;
+	Skill skill = (c._class == CLASS_SORCERER || c._class == CLASS_ARCHER) ?
+		PRESTIDIGITATION : PRAYER_MASTER;
+	if (c._class == CLASS_DRUID || c._class == CLASS_RANGER)
+		skill = ASTROLOGER;
+
+	int bonus = c.statBonus(c.getStat(attrib)) * 2;
+	if (c._class == CLASS_DRUID || c._class == CLASS_RANGER)
+		bonus = (bonus + c.statBonus(c.getStat(INTELLECT)) * 2) / 2;
+	if (bonus < 0)
+		bonus = 0;
+	if (c._skills[skill])
+		bonus += 25;
+	return bonus;
+}
+
+bool Spells::getSpellPowerRange(const Character &c, int spellId, int &lo, int &hi, bool &healing) const {
+	const SpellPower *sp = findSpellPower(spellId);
+	if (!sp)
+		return false;
+
+	int level = c.getCurrentLevel();
+	int mult = tierMultiplier(sp, level);
+	lo = sp->_lo;
+	hi = sp->_hi;
+	if (sp->_perLevel) {
+		lo *= level;
+		hi *= level;
+	}
+
+	int pct = mult * (100 + getSpellPowerBonus(c)) / 100;
+	lo = lo * pct / 100;
+	hi = hi * pct / 100;
+	healing = sp->_healing;
+	return true;
+}
+
+int Spells::rollSpellPower(int spellId) {
+	Character *c = _vm->_combat->_oldCharacter;
+	const SpellPower *sp = findSpellPower(spellId);
+	if (!c || !sp)
+		return 0;
+
+	int lo, hi;
+	bool healing;
+	getSpellPowerRange(*c, spellId, lo, hi, healing);
+	return (lo == hi) ? lo : _vm->getRandomNumber(lo, hi);
 }
 
 typedef void(Spells::*SpellMethodPtr)();
@@ -229,12 +357,7 @@ int Spells::castSpell(Character *c, MagicSpell spellId) {
 int Spells::subSpellCost(Character &c, int spellId) {
 	Party &party = *_vm->_party;
 	int gemCost = Res.SPELL_GEM_COST[spellId];
-	int spCost = Res.SPELL_COSTS[spellId];
-
-	// Negative SP costs indicate it's dependent on the character's level
-	if (spCost <= 0) {
-		spCost = c.getCurrentLevel() * (spCost * -1);
-	}
+	int spCost = calcSpellPoints(spellId, c.getCurrentLevel());
 
 	if (spCost > c._currentSp)
 		// Not enough SP
@@ -251,10 +374,7 @@ int Spells::subSpellCost(Character &c, int spellId) {
 void Spells::addSpellCost(Character &c, int spellId) {
 	Party &party = *_vm->_party;
 	int gemCost = Res.SPELL_GEM_COST[spellId];
-	int spCost = Res.SPELL_COSTS[spellId];
-
-	if (spCost < 1)
-		spCost *= -1 * c.getCurrentLevel();
+	int spCost = calcSpellPoints(spellId, c.getCurrentLevel());
 
 	c._currentSp += spCost;
 	party._gems += gemCost;
@@ -264,7 +384,7 @@ void Spells::acidSpray() {
 	Combat &combat = *_vm->_combat;
 	Sound &sound = *_vm->_sound;
 
-	combat._monsterDamage = 15;
+	combat._monsterDamage = rollSpellPower(0);
 	combat._damageType = DT_POISON;
 	combat._rangeType = RT_ALL;
 	sound.playFX(17);
@@ -316,7 +436,7 @@ void Spells::coldRay() {
 	Combat &combat = *_vm->_combat;
 	Sound &sound = *_vm->_sound;
 
-	combat._monsterDamage = _vm->getRandomNumber(2, 4) * combat._oldCharacter->getCurrentLevel();
+	combat._monsterDamage = rollSpellPower(5);
 	combat._damageType = DT_COLD;
 	combat._rangeType = RT_ALL;
 	sound.playFX(15);
@@ -384,7 +504,7 @@ void Spells::cureWounds() {
 		spellFailed();
 	} else {
 		sound.playFX(30);
-		c->addHitPoints(15);
+		c->addHitPoints(rollSpellPower(10));
 	}
 }
 
@@ -392,7 +512,7 @@ void Spells::dancingSword() {
 	Combat &combat = *_vm->_combat;
 	Sound &sound = *_vm->_sound;
 
-	combat._monsterDamage = _vm->getRandomNumber(6, 14) * combat._oldCharacter->getCurrentLevel();
+	combat._monsterDamage = rollSpellPower(11);
 	combat._damageType = DT_PHYSICAL;
 	combat._rangeType = RT_GROUP;
 	sound.playFX(18);
@@ -436,7 +556,7 @@ void Spells::deadlySwarm() {
 	Combat &combat = *_vm->_combat;
 	Sound &sound = *_vm->_sound;
 
-	combat._monsterDamage = 40;
+	combat._monsterDamage = rollSpellPower(14);
 	combat._damageType = DT_PHYSICAL;
 	combat._rangeType = RT_GROUP;
 	sound.playFX(13);
@@ -490,7 +610,7 @@ void Spells::elementalStorm() {
 		POW_FIREBALL, POW_SPARKS, POW_FROST_WAVE, POW_SPRAY
 	};
 
-	combat._monsterDamage = 150;
+	combat._monsterDamage = rollSpellPower(18);
 	combat._damageType = (DamageType)_vm->getRandomNumber(DT_FIRE, DT_POISON);
 	combat._rangeType = RT_ALL;
 	sound.playFX(STORM_FX_LIST[combat._damageType - DT_FIRE]);
@@ -513,7 +633,7 @@ void Spells::energyBlast() {
 	Combat &combat = *_vm->_combat;
 	Sound &sound = *_vm->_sound;
 
-	combat._monsterDamage = combat._oldCharacter->getCurrentLevel() * 2;
+	combat._monsterDamage = rollSpellPower(20);
 	combat._damageType = DT_ENERGY;
 	combat._rangeType = RT_SINGLE;
 	sound.playFX(16);
@@ -542,7 +662,7 @@ void Spells::fantasticFreeze() {
 	Combat &combat = *_vm->_combat;
 	Sound &sound = *_vm->_sound;
 
-	combat._monsterDamage = 40;
+	combat._monsterDamage = rollSpellPower(22);
 	combat._damageType = DT_COLD;
 	combat._rangeType = RT_GROUP;
 	sound.playFX(15);
@@ -553,7 +673,7 @@ void Spells::fieryFlail() {
 	Combat &combat = *_vm->_combat;
 	Sound &sound = *_vm->_sound;
 
-	combat._monsterDamage = 100;
+	combat._monsterDamage = rollSpellPower(23);
 	combat._damageType = DT_FIRE;
 	combat._rangeType = RT_SINGLE;
 	sound.playFX(13);
@@ -575,7 +695,7 @@ void Spells::fireball() {
 	Combat &combat = *_vm->_combat;
 	Sound &sound = *_vm->_sound;
 
-	combat._monsterDamage = _vm->getRandomNumber(3, 7) * combat._oldCharacter->getCurrentLevel();
+	combat._monsterDamage = rollSpellPower(25);
 	combat._damageType = DT_FIRE;
 	combat._rangeType = RT_GROUP;
 	sound.playFX(13);
@@ -593,7 +713,7 @@ void Spells::firstAid() {
 		spellFailed();
 	} else {
 		sound.playFX(30);
-		c->addHitPoints(6);
+		c->addHitPoints(rollSpellPower(26));
 	}
 }
 
@@ -601,7 +721,7 @@ void Spells::flyingFist() {
 	Combat &combat = *_vm->_combat;
 	Sound &sound = *_vm->_sound;
 
-	combat._monsterDamage = 6;
+	combat._monsterDamage = rollSpellPower(27);
 	combat._damageType = DT_PHYSICAL;
 	combat._rangeType = RT_SINGLE;
 	sound.playFX(18);
@@ -612,7 +732,7 @@ void Spells::frostbite() {
 	Combat &combat = *_vm->_combat;
 	Sound &sound = *_vm->_sound;
 
-	combat._monsterDamage = 35;
+	combat._monsterDamage = rollSpellPower(28);
 	combat._damageType = DT_COLD;
 	combat._rangeType = RT_SINGLE;
 	sound.playFX(8);
@@ -624,6 +744,7 @@ void Spells::golemStopper() {
 	Sound &sound = *_vm->_sound;
 
 	combat._monsterDamage = 0;
+	combat._spellPower = rollSpellPower(29);
 	combat._damageType = DT_GOLEMSTOPPER;
 	combat._rangeType = RT_SINGLE;
 	sound.playFX(16);
@@ -685,7 +806,7 @@ void Spells::implosion() {
 	Combat &combat = *_vm->_combat;
 	Sound &sound = *_vm->_sound;
 
-	combat._monsterDamage = 1000;
+	combat._monsterDamage = rollSpellPower(35);
 	combat._damageType = DT_ENERGY;
 	combat._rangeType = RT_SINGLE;
 	sound.playFX(18);
@@ -696,7 +817,7 @@ void Spells::incinerate() {
 	Combat &combat = *_vm->_combat;
 	Sound &sound = *_vm->_sound;
 
-	combat._monsterDamage = 250;
+	combat._monsterDamage = rollSpellPower(36);
 	combat._damageType = DT_FIRE;
 	combat._rangeType = RT_SINGLE;
 	sound.playFX(22);
@@ -707,7 +828,7 @@ void Spells::inferno() {
 	Combat &combat = *_vm->_combat;
 	Sound &sound = *_vm->_sound;
 
-	combat._monsterDamage = 250;
+	combat._monsterDamage = rollSpellPower(37);
 	combat._damageType = DT_FIRE;
 	combat._rangeType = RT_GROUP;
 	sound.playFX(13);
@@ -719,6 +840,7 @@ void Spells::insectSpray() {
 	Sound &sound = *_vm->_sound;
 
 	combat._monsterDamage = 0;
+	combat._spellPower = rollSpellPower(38);
 	combat._damageType = DT_INSECT_SPRAY;
 	combat._rangeType = RT_GROUP;
 	sound.playFX(17);
@@ -798,7 +920,7 @@ void Spells::lightningBolt() {
 	Combat &combat = *_vm->_combat;
 	Sound &sound = *_vm->_sound;
 
-	combat._monsterDamage = _vm->getRandomNumber(4, 6) * combat._oldCharacter->getCurrentLevel();
+	combat._monsterDamage = rollSpellPower(43);
 	combat._damageType = DT_ELECTRICAL;
 	combat._rangeType = RT_GROUP;
 	sound.playFX(14);
@@ -817,6 +939,7 @@ void Spells::lloydsBeacon() {
 void Spells::magicArrow() {
 	Combat &combat = *_vm->_combat;
 	combat._monsterDamage = 0;
+	combat._spellPower = rollSpellPower(45);
 	combat._damageType = DT_MAGIC_ARROW;
 	combat._rangeType = RT_SINGLE;
 	combat.rangedAttack(POW_ARROW);
@@ -837,7 +960,7 @@ void Spells::megaVolts() {
 	Combat &combat = *_vm->_combat;
 	Sound &sound = *_vm->_sound;
 
-	combat._monsterDamage = 150;
+	combat._monsterDamage = rollSpellPower(47);
 	combat._damageType = DT_ELECTRICAL;
 	combat._rangeType = RT_GROUP;
 	sound.playFX(14);
@@ -850,7 +973,7 @@ void Spells::moonRay() {
 	Party &party = *_vm->_party;
 	Sound &sound = *_vm->_sound;
 
-	combat._monsterDamage = 30;
+	combat._monsterDamage = rollSpellPower(48);
 	combat._damageType = DT_ENERGY;
 	combat._rangeType = RT_ALL;
 	sound.playFX(16);
@@ -858,7 +981,7 @@ void Spells::moonRay() {
 
 	for (uint idx = 0; idx < party._activeParty.size(); ++idx) {
 		sound.playFX(30);
-		party._activeParty[idx].addHitPoints(_vm->getRandomNumber(1, 30));
+		party._activeParty[idx].addHitPoints(_vm->getRandomNumber(1, MAX(rollSpellPower(48) / 2, 30)));
 	}
 
 	intf.drawParty(true);
@@ -875,7 +998,7 @@ void Spells::naturesCure() {
 		spellFailed();
 	} else {
 		sound.playFX(30);
-		c->addHitPoints(25);
+		c->addHitPoints(rollSpellPower(49));
 	}
 }
 
@@ -883,7 +1006,7 @@ void Spells::pain() {
 	Combat &combat = *_vm->_combat;
 	Sound &sound = *_vm->_sound;
 
-	combat._monsterDamage = 0;
+	combat._monsterDamage = rollSpellPower(50);
 	combat._damageType = DT_PHYSICAL;
 	combat._rangeType = RT_GROUP;
 	sound.playFX(18);
@@ -894,7 +1017,7 @@ void Spells::poisonVolley() {
 	Combat &combat = *_vm->_combat;
 	Sound &sound = *_vm->_sound;
 
-	combat._monsterDamage = 10;
+	combat._monsterDamage = rollSpellPower(51);
 	combat._damageType = DT_POISON_VOLLEY;
 	combat._rangeType = RT_ALL;
 	sound.playFX(49);
@@ -912,7 +1035,7 @@ void Spells::powerCure() {
 		spellFailed();
 	} else {
 		sound.playFX(30);
-		c->addHitPoints(_vm->getRandomNumber(2, 12) * _vm->_combat->_oldCharacter->getCurrentLevel());
+		c->addHitPoints(rollSpellPower(52));
 	}
 }
 
@@ -929,7 +1052,7 @@ void Spells::prismaticLight() {
 	Combat &combat = *_vm->_combat;
 	Sound &sound = *_vm->_sound;
 
-	combat._monsterDamage = 80;
+	combat._monsterDamage = rollSpellPower(54);
 	combat._damageType = (DamageType)_vm->getRandomNumber(DT_PHYSICAL, DT_ENERGY);
 	combat._rangeType = RT_ALL;
 	sound.playFX(18);
@@ -1047,7 +1170,7 @@ void Spells::shrapMetal() {
 	Combat &combat = *_vm->_combat;
 	Sound &sound = *_vm->_sound;
 
-	combat._monsterDamage = combat._oldCharacter->getCurrentLevel() * 2;
+	combat._monsterDamage = rollSpellPower(60);
 	combat._damageType = DT_PHYSICAL;
 	combat._rangeType = RT_GROUP;
 	sound.playFX(16);
@@ -1069,7 +1192,7 @@ void Spells::sparks() {
 	Combat &combat = *_vm->_combat;
 	Sound &sound = *_vm->_sound;
 
-	combat._monsterDamage = combat._oldCharacter->getCurrentLevel() * 2;
+	combat._monsterDamage = rollSpellPower(62);
 	combat._damageType = DT_ELECTRICAL;
 	combat._rangeType = RT_GROUP;
 	sound.playFX(14);
@@ -1080,7 +1203,7 @@ void Spells::starBurst() {
 	Combat &combat = *_vm->_combat;
 	Sound &sound = *_vm->_sound;
 
-	combat._monsterDamage = 500;
+	combat._monsterDamage = rollSpellPower(63);
 	combat._damageType = DT_FIRE;
 	combat._rangeType = RT_ALL;
 	sound.playFX(13);
@@ -1105,7 +1228,7 @@ void Spells::sunRay() {
 	Combat &combat = *_vm->_combat;
 	Sound &sound = *_vm->_sound;
 
-	combat._monsterDamage = 200;
+	combat._monsterDamage = rollSpellPower(65);
 	combat._damageType = DT_ENERGY;
 	combat._rangeType = RT_ALL;
 	sound.playFX(16);
@@ -1262,7 +1385,7 @@ void Spells::toxicCloud() {
 	Combat &combat = *_vm->_combat;
 	Sound &sound = *_vm->_sound;
 
-	combat._monsterDamage = 10;
+	combat._monsterDamage = rollSpellPower(72);
 	combat._damageType = DT_POISON;
 	combat._rangeType = RT_GROUP;
 	sound.playFX(17);
@@ -1274,6 +1397,7 @@ void Spells::turnUndead() {
 	Sound &sound = *_vm->_sound;
 
 	combat._monsterDamage = 0;
+	combat._spellPower = rollSpellPower(73);
 	combat._damageType = DT_UNDEAD;
 	combat._rangeType = RT_GROUP;
 	sound.playFX(18);
@@ -1402,9 +1526,7 @@ void Spells::runMacro() {
 			why = "no caster";
 		} else {
 			Character &c = party._activeParty[step._caster];
-			int spCost = Res.SPELL_COSTS[step._spellId];
-			if (spCost <= 0)
-				spCost = c.getCurrentLevel() * -spCost;
+			int spCost = calcSpellPoints(step._spellId, c.getCurrentLevel());
 			int gemCost = Res.SPELL_GEM_COST[step._spellId];
 			if (c.isDisabledOrDead()) {
 				good = false;

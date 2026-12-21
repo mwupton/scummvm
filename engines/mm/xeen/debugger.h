@@ -59,6 +59,7 @@ private:
 	 * Gives gems to the party or bank
 	 */
 	bool cmdGems(int argc, const char **argv);
+	bool cmdLevel(int argc, const char **argv);
 
 	/**
 	 * Jumps to a given map, and optionally a given position

@@ -136,6 +136,7 @@ private:
 	 * of the enlarged view
 	 */
 	void drawBorderPieces();
+	void drawBigMap();
 	int _batDepth[BAT_X1 - BAT_X0];
 	XSurface _viewOutline;
 	bool _batDepthValid;
@@ -196,6 +197,7 @@ public:
 	bool _hudTeleportActive;
 	int _hudTeleportSel;
 	bool _hudJournalActive;
+	bool _hudMapActive;
 	int _hudJournalSel;
 	int _hudJournalTab;
 	void drawJournal();
@@ -253,6 +255,11 @@ public:
 	 * party and character creation screens
 	 */
 	void pushClassic() { ++_classicDepth; }
+
+	/**
+	 * While the automap is open, the layout shows it enlarged
+	 */
+	void setMapActive(bool active) { _hudMapActive = active; }
 	void popClassic() { if (_classicDepth > 0) --_classicDepth; }
 
 	/**

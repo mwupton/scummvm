@@ -747,7 +747,7 @@ void Screen::drawInfoPanel() {
 		drawText(x, y, Common::String::format("AC %d  Spd %d", md._armorClass, md._speed), TS_INK); y += 9;
 		drawText(x, y, Common::String::format("XP %d", md._experience), TS_INK); y += 9;
 
-		// How it attacks: from a distance or not, the element of its damage,
+		// How it attacks: the damage it can do, the element of its damage,
 		// and any condition it can inflict
 		static const int ATTACK_ICON[7] = { 6, 5, 0, 1, 2, 3, 4 };
 		static const char *const ATTACK_NAME[7] = { "Physical", "Magic", "Fire", "Electric", "Cold", "Poison", "Energy" };
@@ -755,9 +755,17 @@ void Screen::drawInfoPanel() {
 			"Energy", "Disease", "Insanity", "Sleep", "Curse item", "Love", "Drain SP", "Curse", "Paralyze",
 			"Knock out", "Confusion", "Break weapon", "Weakness", "Eradicate", "Aging", "Death", "Stone" };
 		const int attack = CLIP((int)md._attackType, 0, 6);
-		drawText(x, y, md._rangeAttack ? "Long range" : "Melee range", TS_INK); y += 10;
+		// Damage of one hit before resistances and saving throws: each
+		// strike rolls 1 to its damage. Several attacks a turn show as xN
+		const int strikes = MAX(md._strikes, 1);
+		const int maxDamage = strikes * MAX(md._dmgPerStrike, 1);
+		drawText(x, y, fitText(maxDamage > strikes ? Common::String::format("Dmg %d-%d", strikes, maxDamage)
+			: Common::String::format("Dmg %d", maxDamage), tw), TS_INK); y += 10;
 		drawElementIcon(x, y, ATTACK_ICON[attack]);
-		drawText(x + 12, y + 1, ATTACK_NAME[attack], TS_INK); y += 11;
+		Common::String attackText = ATTACK_NAME[attack];
+		if (md._numberOfAttacks > 1)
+			attackText += Common::String::format(" x%d", md._numberOfAttacks);
+		drawText(x + 12, y + 1, fitText(attackText, tw - 12), TS_INK); y += 11;
 		if (md._specialAttack > SA_NONE && md._specialAttack <= SA_STONE) {
 			drawText(x, y, fitText(Common::String("+ ") + SPECIAL_NAME[md._specialAttack], tw), TS_BAD);
 			y += 9;

@@ -306,7 +306,7 @@ Character *SpellsDialog::execute(ButtonContainer *priorDialog, Character *c, int
 				} else {
 					// Guild spells dialog: Spells Info or Buy
 					const Common::String &spellName = spells._spellNames[spellId];
-					const Common::String &spellDesc = _textStrings[spellId];
+					Common::String spellDesc = spells.getSpellDescription(*c, spellId, _textStrings[spellId]);
 
 					Common::String msg = (modeCopy & 0x80) ?
 						Common::String::format(Res.SPELL_INFO, spellName.c_str(), spellDesc.c_str()) :

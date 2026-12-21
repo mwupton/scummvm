@@ -182,6 +182,11 @@ public:
 	bool getSpellPowerRange(const Character &c, int spellId, int &lo, int &hi, bool &healing) const;
 
 	/**
+	 * Returns the guild description of a spell, with the caster's own damage or healing
+	 */
+	Common::String getSpellDescription(const Character &c, int spellId, const Common::String &original) const;
+
+	/**
 	 * Cast a spell associated with an item
 	 */
 	void castItemSpell(int itemSpellId);

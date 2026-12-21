@@ -724,7 +724,7 @@ void Screen::drawInfoPanel() {
 		if (m._monsterData && (monsterIdx == combat._monster2Attack || !target))
 			target = &m;
 	}
-	const int targetY = 186;
+	const int targetY = 150;
 
 	// Latest journal entry as the current lead
 	y += 6;
@@ -744,7 +744,25 @@ void Screen::drawInfoPanel() {
 		drawText(x, y, "Target", TS_HEAD); y += 10;
 		drawText(x, y, fitText(md._name, tw), TS_INK); y += 9;
 		drawText(x, y, Common::String::format("HP %d/%d", target->_hp, md._hp), target->_hp * 4 < md._hp ? TS_BAD : TS_INK); y += 9;
-		drawText(x, y, Common::String::format("AC %d  Spd %d", md._armorClass, md._speed), TS_INK); y += 11;
+		drawText(x, y, Common::String::format("AC %d  Spd %d", md._armorClass, md._speed), TS_INK); y += 9;
+		drawText(x, y, Common::String::format("XP %d", md._experience), TS_INK); y += 9;
+
+		// How it attacks: from a distance or not, the element of its damage,
+		// and any condition it can inflict
+		static const int ATTACK_ICON[7] = { 6, 5, 0, 1, 2, 3, 4 };
+		static const char *const ATTACK_NAME[7] = { "Physical", "Magic", "Fire", "Electric", "Cold", "Poison", "Energy" };
+		static const char *const SPECIAL_NAME[23] = { "", "Magic", "Fire", "Electric", "Cold", "Poison",
+			"Energy", "Disease", "Insanity", "Sleep", "Curse item", "Love", "Drain SP", "Curse", "Paralyze",
+			"Knock out", "Confusion", "Break weapon", "Weakness", "Eradicate", "Aging", "Death", "Stone" };
+		const int attack = CLIP((int)md._attackType, 0, 6);
+		drawText(x, y, md._rangeAttack ? "Long range" : "Melee range", TS_INK); y += 10;
+		drawElementIcon(x, y, ATTACK_ICON[attack]);
+		drawText(x + 12, y + 1, ATTACK_NAME[attack], TS_INK); y += 11;
+		if (md._specialAttack > SA_NONE && md._specialAttack <= SA_STONE) {
+			drawText(x, y, fitText(Common::String("+ ") + SPECIAL_NAME[md._specialAttack], tw), TS_BAD);
+			y += 9;
+		}
+		y += 2;
 		const int resist[7] = { md._fireResistance, md._electricityResistance, md._coldResistance,
 			md._poisonResistance, md._energyResistance, md._magicResistance, md._phsyicalResistance };
 		for (int r = 0; r < 7; ++r) {

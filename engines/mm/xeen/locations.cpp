@@ -1294,6 +1294,15 @@ void TempleLocation::speakTextAndButtons(const Common::String &text) {
 
 /*------------------------------------------------------------------------*/
 
+/**
+ * Gold cost to train from the given level. Above level 50 the original
+ * quadratic cost (10 * level^2) would need far more gold than the game holds,
+ * so from there it grows linearly instead.
+ */
+static uint trainingCost(uint level) {
+	return level < 50 ? level * level * 10 : level * 50;
+}
+
 TrainingLocation::TrainingLocation() : BaseLocation(TRAINING) {
 	Common::fill(&_charsTrained[0], &_charsTrained[6], 0);
 	_experienceToNextLevel = 0;
@@ -1355,7 +1364,7 @@ Common::String TrainingLocation::createLocationText(Character &ch) {
 		msg = Common::String::format(Res.TRAINING_LEARNED_ALL, ch._name.c_str());
 	} else {
 		// Eligble for level increase
-		uint cost = ch._level._permanent * ch._level._permanent * 10;
+		uint cost = trainingCost(ch._level._permanent);
 		msg = Common::String::format(Res.ELIGIBLE_FOR_LEVEL,
 			ch._name.c_str(), ch._level._permanent + 1, cost);
 	}
@@ -1401,7 +1410,7 @@ Character *TrainingLocation::doOptions(Character *c) {
 			sound.playSound(name);
 
 		} else if (!c->noActions()) {
-			if (party.subtract(CONS_GOLD, (c->_level._permanent * c->_level._permanent) * 10, WHERE_PARTY, WT_LOC_WAIT)) {
+			if (party.subtract(CONS_GOLD, trainingCost(c->_level._permanent), WHERE_PARTY, WT_LOC_WAIT)) {
 				_drawFrameIndex = 0;
 				sound.stopSound();
 				sound.playSound(_ccNum ? "prtygd.voc" : "trainin2.voc", 1);

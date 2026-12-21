@@ -181,6 +181,77 @@ bool Spells::getSpellPowerRange(const Character &c, int spellId, int &lo, int &h
 	return true;
 }
 
+namespace {
+
+struct SpellText {
+	int _spellId;
+	const char *_text;		// %s is replaced by the caster's damage or healing
+};
+
+const SpellText SPELL_TEXTS[] = {
+	{ 0, "Acid mist hits all monsters in front of the party for %s Poison damage each." },
+	{ 5, "A cone of absolute zero hits all visible monsters for %s Cold damage." },
+	{ 10, "Magically cures one character of %s points of damage." },
+	{ 11, "Razor sharp blades strip a group of foes for %s Physical damage." },
+	{ 14, "Biting insects cover a group of monsters for %s Physical damage each." },
+	{ 18, "A storm hits all monsters in front of the party for %s of a random damage type." },
+	{ 20, "A bolt of pure energy hits one monster for %s Energy damage." },
+	{ 22, "Chills a group of monsters for %s Cold damage each." },
+	{ 23, "A jet of flame hits one monster for %s Fire damage." },
+	{ 25, "A fiery explosion hits a group of monsters for %s Fire damage each." },
+	{ 26, "Magically cures one character of %s points of damage." },
+	{ 27, "Deals a light blow to one monster, inflicting %s Physical damage." },
+	{ 28, "Draws the body heat out of one monster, inflicting %s Cold damage." },
+	{ 29, "Strips the magic from one golem for %s damage. Golems only." },
+	{ 35, "Gravity crushes one monster for %s Energy damage." },
+	{ 36, "A stream of fire hits one monster for %s Fire damage." },
+	{ 37, "Magical fire engulfs a group for %s Fire damage each." },
+	{ 38, "Insect poison hits a group for %s damage each. Insects only." },
+	{ 43, "Lightning shocks a group of monsters for %s damage each." },
+	{ 45, "Fires a magical bolt at one opponent, inflicting %s Magic damage." },
+	{ 47, "A stronger Lightning Bolt: %s Electrical damage to a group." },
+	{ 48, "Hits every monster in sight for %s Energy damage and heals each party member up to 60 percent of that." },
+	{ 49, "Heals one character of %s points of damage." },
+	{ 50, "Pain hits a group of monsters for %s Physical damage each." },
+	{ 51, "Poison arrows hit every monster in front of the party for %s Poison damage each." },
+	{ 52, "Heals one character of %s points of damage." },
+	{ 54, "Mysterious light hits all monsters in front for %s of a random damage type." },
+	{ 60, "Metal fragments hit a group for %s Physical damage each." },
+	{ 62, "A charged cloud hits a group for %s Electrical damage each." },
+	{ 63, "A massive explosion hits all monsters in front for %s Fire damage each." },
+	{ 65, "Sunlight hits all monsters in front for %s Energy damage each." },
+	{ 72, "Noxious gas hits a group for %s Poison damage each." },
+	{ 73, "Weakens the Undead for %s damage each. Undead only." }
+};
+
+} // End of anonymous namespace
+
+Common::String Spells::getSpellDescription(const Character &c, int spellId, const Common::String &original) const {
+	int lo, hi;
+	bool healing;
+	if (!getSpellPowerRange(c, spellId, lo, hi, healing))
+		return original;
+
+	for (uint i = 0; i < ARRAYSIZE(SPELL_TEXTS); ++i) {
+		if (SPELL_TEXTS[i]._spellId != spellId)
+			continue;
+
+		Common::String power = (lo == hi) ? Common::String::format("%d", lo) :
+			Common::String::format("%d-%d", lo, hi);
+		Common::String text = Common::String::format(SPELL_TEXTS[i]._text, power.c_str());
+
+		const SpellPower *sp = findSpellPower(spellId);
+		if (sp->_perLevel)
+			text += (sp->_lo == sp->_hi) ? Common::String::format(" (%d per level)", sp->_lo) :
+				Common::String::format(" (%d-%d per level)", sp->_lo, sp->_hi);
+		else if (sp->_tier)
+			text += " Grows with level.";
+		return text + Common::String::format("\nYour bonus: +%d percent", getSpellPowerBonus(c));
+	}
+
+	return original;
+}
+
 int Spells::rollSpellPower(int spellId) {
 	Character *c = _vm->_combat->_oldCharacter;
 	const SpellPower *sp = findSpellPower(spellId);
@@ -981,7 +1052,7 @@ void Spells::moonRay() {
 
 	for (uint idx = 0; idx < party._activeParty.size(); ++idx) {
 		sound.playFX(30);
-		party._activeParty[idx].addHitPoints(_vm->getRandomNumber(1, MAX(rollSpellPower(48) / 2, 30)));
+		party._activeParty[idx].addHitPoints(_vm->getRandomNumber(1, MAX(rollSpellPower(48) * 3 / 5, 1)));
 	}
 
 	intf.drawParty(true);

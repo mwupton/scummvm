@@ -1485,7 +1485,7 @@ void Screen::drawSpellInfo() {
 		drawText(x, y, Common::String::format("%s %s", healing ? "Heals" : "Damage",
 			damageText(spells, c, spellId).c_str()), TS_HEAD);
 		y += 10;
-		drawText(x, y, Common::String::format("Bonus +%d%%", spells.getSpellPowerBonus(c)), TS_DIM);
+		drawText(x, y, Common::String::format("Bonus +%d percent", spells.getSpellPowerBonus(c)), TS_DIM);
 	}
 }
 

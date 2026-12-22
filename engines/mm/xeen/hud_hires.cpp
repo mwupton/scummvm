@@ -635,6 +635,15 @@ void Screen::hudView(const Common::Rect &view) {
 		}
 	}
 	applyArt(_comp, src, view.left, view.top, 4);
+	// The frame's corner jewels sit in the bottom rows of the original view: continue the picture over them
+	for (int side = 0; side < 2; ++side) {
+		const int x0 = side ? view.right - 6 * 4 : view.left;
+		for (int y = view.bottom - 12; y < view.bottom; ++y) {
+			uint32 *d = (uint32 *)_out.getBasePtr(x0, y);
+			const uint32 *u = (const uint32 *)_out.getBasePtr(x0, view.bottom - 13);
+			memcpy(d, u, 6 * 4 * 4);
+		}
+	}
 }
 
 void Screen::hudOverlays(const Common::Rect &view) {

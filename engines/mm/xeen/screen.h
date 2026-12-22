@@ -265,6 +265,7 @@ private:
 	int _ovlScale = 3;
 	// Repainting of a dialog's background while it is drawn
 	bool _skinOn = false;
+	bool _menuSeen = false;
 	bool nightOutdoors() const;
 	bool _artKeep = false;		// pictures are drawn over what is already in the output (menu)
 	bool _btnDraw = false;

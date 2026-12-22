@@ -485,7 +485,7 @@ void Screen::applyArt(const Graphics::ManagedSurface &base, const Common::Rect &
 						uint32 c = core[fi] ? ((layered || _artKeep) ? dst[sx] : under) : dst[sx];
 						// Average samples of the picture when it is shrunk
 						const int res = d->_res;
-						const int n = CLIP((res + scale - 1) / scale, 1, 4);
+						const int n = CLIP((res * 16 + scale * d->_fac16 - 1) / (scale * d->_fac16), 1, 8);
 						uint32 sa = 0, sr = 0, sg = 0, sb = 0, cnt = 0;
 						for (int ty = 0; ty < n; ++ty) {
 							for (int tx = 0; tx < n; ++tx) {

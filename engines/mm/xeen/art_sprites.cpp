@@ -98,8 +98,13 @@ bool Screen::artBegin(const Shared::Xeen::SpriteResource *res, const Shared::Xee
 		const Common::Point bfs = res->getFrameSize(frame);
 		const Common::Rect br(pos.x + ox, pos.y + oy, pos.x + ox + bfs.x, pos.y + oy + bfs.y);
 		bool have = false;
-		for (uint i = 0; i < _hiBtns.size(); ++i)
-			have = have || _hiBtns[i] == br;
+		// Buttons never overlap: an older button that does is gone (a different dialog)
+		for (int i = (int)_hiBtns.size() - 1; i >= 0; --i) {
+			if (_hiBtns[i] == br)
+				have = true;
+			else if (!_hiBtns[i].findIntersectingRect(br).isEmpty())
+				_hiBtns.remove_at(i);
+		}
 		if (!have && _hiBtns.size() < 64)
 			_hiBtns.push_back(br);
 	}
@@ -217,6 +222,16 @@ void Screen::artEnd() {
 		}
 	}
 
+	if (_btnDraw) {
+		// A button picture that overlaps an older one replaces it
+		for (int i = (int)_artDraws.size() - 1; i >= 0; --i) {
+			if (_artDraws[i]->_foot != foot && _artDraws[i]->_btn && !_artDraws[i]->_foot.findIntersectingRect(foot).isEmpty()) {
+				delete _artDraws[i];
+				_artDraws.remove_at(i);
+			}
+		}
+		d->_btn = true;
+	}
 	// Older pictures that this one covers are gone
 	for (int i = (int)_artDraws.size() - 1; i >= 0; --i) {
 		if (_artDraws[i]->_foot == foot && _artDraws[i]->_img == d->_img) {
@@ -283,7 +298,8 @@ void Screen::textEnd(int ch, int advance) {
 
 	HiTextRun *run = _textRuns.empty() ? nullptr : _textRuns.back();
 	if (run && run->_cells[0]._r.top == c._r.top && run->_color == best && run->_reduced == _txtReduced
-			&& c._r.left - run->_endX > 0 && c._r.left - run->_endX <= 6) {
+			&& c._r.left - run->_endX > 0 && c._r.left - run->_endX <= 6
+			&& !(ch >= 'A' && ch <= 'Z' && run->_text.size() > 1 && run->_text.lastChar() >= 'a' && run->_text.lastChar() <= 'z' && run->_cells[0]._r.top >= 125 && run->_cells[0]._r.top < 140)) {
 		// A space was skipped
 		run->_text += ' ';
 		run->_endX = c._r.left;
@@ -297,7 +313,7 @@ void Screen::textEnd(int ch, int advance) {
 
 	// A new run: older text at the same place is gone
 	for (int i = (int)_textRuns.size() - 1; i >= 0; --i) {
-		if (_textRuns[i]->_cells[0]._r.top == c._r.top && !_textRuns[i]->_cells[0]._r.findIntersectingRect(c._r).isEmpty()) {
+		if (_textRuns[i]->_cells[0]._r.top == c._r.top && c._r.left < _textRuns[i]->_endX && c._r.left + MAX(advance, 1) > _textRuns[i]->_cells[0]._r.left) {
 			delete _textRuns[i];
 			_textRuns.remove_at(i);
 		}
@@ -378,7 +394,7 @@ void Screen::applyText(const Graphics::ManagedSurface &base, const Common::Rect 
 		const uint32 col = _palArgb[run->_color];
 		const int boxW = (run->_endX - run->_cells[0]._r.left) * scale;
 		const int textW = HiRes::textWidth(f, run->_text);
-		const int tx = ox + (run->_cells[0]._r.left - game.left) * scale + MAX(0, (boxW - textW) / 2);
+		const int tx = ox + (run->_cells[0]._r.left - game.left) * scale + (textW > boxW ? -MIN((textW - boxW) / 2, scale * 2) : 0);
 		const int cy = oy + (run->_cells[0]._r.top - game.top) * scale + scale * 9 / 2;
 		HiRes::drawText(_out, f, tx, cy - f->_ch / 2, run->_text, (col >> 16) & 0xFF, (col >> 8) & 0xFF, col & 0xFF, false);
 	}

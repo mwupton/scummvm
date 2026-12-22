@@ -30,6 +30,7 @@
 #include "mm/xeen/window.h"
 #include "mm/xeen/xeen.h"
 #include "mm/xeen/spells.h"
+#include "mm/xeen/locations.h"
 
 namespace MM {
 namespace Xeen {
@@ -537,6 +538,10 @@ void Screen::drawMonster(const HiMonsterDraw &d, int kind, int frame, const Comm
 }
 
 void Screen::hudMonsters(const Common::Rect &view, uint32 now) {
+	// Inside a shop, bank or temple the last 3D view is only a leftover
+	if (_vm->_locations->isActive())
+		return;
+
 	// Monsters that are dying first: they lie on the floor
 	for (int i = (int)_dying.size() - 1; i >= 0; --i) {
 		HiDyingMonster &dy = _dying[i];

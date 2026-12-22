@@ -127,9 +127,10 @@ struct HiArtDraw {
 	Common::Array<byte> _coreVal;
 	Common::Array<byte> _bg;	// what was under the footprint
 	bool _btn;					// drawn as a dialog button
+	bool _night;				// darkened: outdoor picture at night
 	bool _wide;					// footprint is a search area, shrunk when drawing ends
 	Common::Rect _artFoot;		// footprint of the picture itself
-	HiArtDraw() : _btn(false), _wide(false), _img(nullptr), _ix(0), _iy(0), _flip(false), _fac16(16), _res(4) {}
+	HiArtDraw() : _btn(false), _night(false), _wide(false), _img(nullptr), _ix(0), _iy(0), _flip(false), _fac16(16), _res(4) {}
 };
 
 struct HiTextCell {
@@ -264,6 +265,8 @@ private:
 	int _ovlScale = 3;
 	// Repainting of a dialog's background while it is drawn
 	bool _skinOn = false;
+	bool nightOutdoors() const;
+	bool _artKeep = false;		// pictures are drawn over what is already in the output (menu)
 	bool _btnDraw = false;
 	int _hiBtnHot = -1;
 	bool _hiBtnDown = false;

@@ -310,6 +310,10 @@ bool Screen::renderMenuArt() {
 				}
 			}
 		}
+		// Redrawn button pictures go over the new background
+		_artKeep = true;
+		applyArt(*this, Common::Rect(72, 24, 248, 180), cx + 72 * 3, cy + 24 * 3, 3);
+		_artKeep = false;
 	}
 	return true;
 }
@@ -490,6 +494,12 @@ void Screen::drawMonster(const HiMonsterDraw &d, int kind, int frame, const Comm
 	if (!_vm->_map->_isOutdoors) {
 		p._mulG = 224;
 		p._mulB = 190;
+	}
+	// Night outdoors
+	if (nightOutdoors()) {
+		p._mulR = 97;
+		p._mulG = 115;
+		p._mulB = 174;
 	}
 
 	// Farther monsters fade towards the colour of their surroundings

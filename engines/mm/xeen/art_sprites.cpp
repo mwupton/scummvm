@@ -135,6 +135,7 @@ bool Screen::artBegin(const Shared::Xeen::SpriteResource *res, const Shared::Xee
 		return false;
 
 	HiArtDraw *d = new HiArtDraw();
+	d->_night = nightOutdoors() && !name.hasSuffix(".sky") && !name.contains("lava") && !name.contains("ember");
 	d->_img = img;
 	d->_flip = flip;
 	d->_fac16 = fac;
@@ -471,7 +472,7 @@ void Screen::applyArt(const Graphics::ManagedSurface &base, const Common::Rect &
 					const int py = gy * 4 + (sy * 4 + 2) / scale; (void)py;
 					uint32 *dst = (uint32 *)_out.getBasePtr(ox + (gx - game.left) * scale, oy + (gy - game.top) * scale + sy);
 					for (int sx = 0; sx < scale; ++sx) {
-						uint32 c = core[fi] ? (layered ? dst[sx] : under) : dst[sx];
+						uint32 c = core[fi] ? ((layered || _artKeep) ? dst[sx] : under) : dst[sx];
 						// Average samples of the picture when it is shrunk
 						const int res = d->_res;
 						const int n = CLIP((res + scale - 1) / scale, 1, 4);
@@ -492,7 +493,12 @@ void Screen::applyArt(const Graphics::ManagedSurface &base, const Common::Rect &
 								if (ax < 0 || ax >= lv._w || ay < 0 || ay >= lv._h)
 									continue;
 								const uint32 sp = lv._px[ay * lv._w + ax];
-								sa += sp >> 24; sr += (sp >> 16) & 0xFF; sg += (sp >> 8) & 0xFF; sb += sp & 0xFF;
+								sa += sp >> 24;
+								if (d->_night) {
+									sr += (((sp >> 16) & 0xFF) * 97) >> 8; sg += (((sp >> 8) & 0xFF) * 115) >> 8; sb += ((sp & 0xFF) * 174) >> 8;
+								} else {
+									sr += (sp >> 16) & 0xFF; sg += (sp >> 8) & 0xFF; sb += sp & 0xFF;
+								}
 							}
 						}
 						const int taps = cnt;
@@ -517,6 +523,20 @@ void Screen::applyArt(const Graphics::ManagedSurface &base, const Common::Rect &
 		}
 	}
 	applyText(base, game, ox, oy, scale);
+}
+
+} // End of namespace Xeen
+} // End of namespace MM
+
+namespace MM {
+namespace Xeen {
+
+bool Screen::nightOutdoors() const {
+	if (!_vm->_party || !_vm->_map)
+		return false;
+	const int id = _vm->_party->_mazeId;
+	return _vm->_map->_isOutdoors && _vm->_party->_isNight
+		&& !((id >= 89 && id <= 112) || id == 128 || id == 129);
 }
 
 } // End of namespace Xeen

@@ -479,6 +479,12 @@ void Screen::applyArt(const Graphics::ManagedSurface &base, const Common::Rect &
 			if (!later[y * SCREEN_WIDTH + x] && *(const byte *)base.getBasePtr(x, y) != d->_coreVal[k])
 				++bad;
 		}
+		// Inside a dialog the parchment can share colours with a picture that is gone: a picture
+		// that is only partly there is not shown
+		if (_skinOn && bad * 40 > d->_core.size()) {
+			valid[i] = 0;
+			continue;
+		}
 		// A big picture (the sky) can be mostly covered by walls and still be there
 		const bool big = false;
 		if (big ? bad * 20 > d->_core.size() * 19 : bad * 2 > d->_core.size()) {

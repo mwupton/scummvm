@@ -696,6 +696,7 @@ void Screen::hudOverlays(const Common::Rect &view) {
 			const int mr = (_skinMain >> 16) & 0xFF, mg = (_skinMain >> 8) & 0xFF, mb = _skinMain & 0xFF;
 			_skinBg[i] = hist[i] > r.width() * r.height() / 50 && ABS(cr - mr) + ABS(cg - mg) + ABS(cb - mb) < 150 && cr > 100;
 		}
+		pruneButtons();
 		_hiBtnHot = -1;
 		_hiBtnDown = false;
 		{
@@ -1193,6 +1194,18 @@ void Screen::renderHud() {
 	const Common::Rect view = hiRect("view");
 	hudView(view);
 	hudMonsters(view, now);
+
+	// Compass
+	if (const HiImage *pill = _art.image("ui/compass.png")) {
+		const Common::Rect cr = hiRect("compass");
+		HiRes::blit(_out, *pill, cr.left, cr.top);
+		static const char *const NAMES[4] = { "N", "E", "S", "W" };
+		const int d = (int)_vm->_party->_mazeDirection & 3;
+		HiRes::drawTextCentered(_out, hf("b15"), cr.left + cr.width() / 2, cr.top + 3, NAMES[d], 255, 236, 170);
+		HiRes::drawTextCentered(_out, hf("r12"), cr.left + 28, cr.top + 5, NAMES[(d + 3) & 3], 190, 180, 160);
+		HiRes::drawTextCentered(_out, hf("r12"), cr.right - 28, cr.top + 5, NAMES[(d + 1) & 3], 190, 180, 160);
+	}
+
 	_hiZones.clear();
 	if (_hudMapActive)
 		hudBigMap(view);
@@ -1208,17 +1221,6 @@ void Screen::renderHud() {
 			hudSpellInfo(view);
 		else if (_hudItemCharacter)
 			hudItemInfo(view);
-	}
-
-	// Compass
-	if (const HiImage *pill = _art.image("ui/compass.png")) {
-		const Common::Rect cr = hiRect("compass");
-		HiRes::blit(_out, *pill, cr.left, cr.top);
-		static const char *const NAMES[4] = { "N", "E", "S", "W" };
-		const int d = (int)_vm->_party->_mazeDirection & 3;
-		HiRes::drawTextCentered(_out, hf("b15"), cr.left + cr.width() / 2, cr.top + 3, NAMES[d], 255, 236, 170);
-		HiRes::drawTextCentered(_out, hf("r12"), cr.left + 28, cr.top + 5, NAMES[(d + 3) & 3], 190, 180, 160);
-		HiRes::drawTextCentered(_out, hf("r12"), cr.right - 28, cr.top + 5, NAMES[(d + 1) & 3], 190, 180, 160);
 	}
 
 	hudParty();

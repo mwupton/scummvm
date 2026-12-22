@@ -291,6 +291,7 @@ private:
 	bool artBegin(const Shared::Xeen::SpriteResource *res, const Shared::Xeen::XSurface &dest, int frame,
 		const Common::Point &pos, const Common::Rect &bounds, uint flags, int scale);
 	void artEnd();
+	void pruneButtons();
 	/**
 	 * Draws the redrawn portrait of a party member, if the pack has one
 	 */

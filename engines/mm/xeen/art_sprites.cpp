@@ -94,6 +94,12 @@ bool Screen::artBegin(const Shared::Xeen::SpriteResource *res, const Shared::Xee
 		return false;
 	const int ox = (int)(off % pitch), oy = (int)(off / pitch);
 
+	const Common::String name = lowerName(res->filename().baseName());
+	Common::Point aoff;
+	const HiImage *img = artFrame(name, frame, aoff);
+	if (!img)
+		return false;
+
 	if (_btnDraw && !(flags & Shared::Xeen::SPRFLAG_RESIZE)) {
 		const Common::Point bfs = res->getFrameSize(frame);
 		const Common::Rect br(pos.x + ox, pos.y + oy, pos.x + ox + bfs.x, pos.y + oy + bfs.y);
@@ -108,12 +114,6 @@ bool Screen::artBegin(const Shared::Xeen::SpriteResource *res, const Shared::Xee
 		if (!have && _hiBtns.size() < 64)
 			_hiBtns.push_back(br);
 	}
-	const Common::String name = lowerName(res->filename().baseName());
-	Common::Point aoff;
-	const HiImage *img = artFrame(name, frame, aoff);
-	if (!img)
-		return false;
-
 	const int RES = name.hasSuffix(".til") ? 12 : 4;
 	const Common::Point fs = res->getFrameSize(frame);
 	const int px = pos.x + ox, py = pos.y + oy;
@@ -346,6 +346,9 @@ void Screen::applyText(const Graphics::ManagedSurface &base, const Common::Rect 
 	if (!font || !font->isValid())
 		return;
 
+	// The end of the previous word: a word that goes on right behind it (the coloured hot key letter
+	// and the rest of the word) is set directly after it
+	int prevRight = -1000, prevTop = -1000, prevEndPx = 0;
 	for (int i = 0; i < (int)_textRuns.size(); ++i) {
 		HiTextRun *run = _textRuns[i];
 		Common::Rect box = run->_cells[0]._r;
@@ -398,12 +401,57 @@ void Screen::applyText(const Graphics::ManagedSurface &base, const Common::Rect 
 
 		// The text, with the pack font
 		const HiFont *f = run->_reduced ? fontSmall : font;
-		const uint32 col = _palArgb[run->_color];
+		uint32 col = _palArgb[run->_color];
+		if (_skinOn && (run->_text.size() > 1 || (run->_text[0] >= '0' && run->_text[0] <= '9'))) {
+			// Bright text colours do not read on the parchment: darken them, keeping the hue
+			const int r = (col >> 16) & 0xFF, g = (col >> 8) & 0xFF, b = col & 0xFF;
+			const int lum = (r * 3 + g * 6 + b) / 10;
+			if (lum > 110) {
+				const int k = 110 * 256 / lum * 70 / 100;
+				col = 0xFF000000u | ((r * k >> 8) << 16) | ((g * k >> 8) << 8) | (b * k >> 8);
+			}
+		}
 		const int boxW = (run->_endX - run->_cells[0]._r.left) * scale;
 		const int textW = HiRes::textWidth(f, run->_text);
-		const int tx = ox + (run->_cells[0]._r.left - game.left) * scale + (textW > boxW ? -MIN((textW - boxW) / 2, scale * 2) : 0);
+		int tx = ox + (run->_cells[0]._r.left - game.left) * scale + (textW > boxW ? -MIN((textW - boxW) / 2, scale * 2) : 0);
+		// Centred lines stay centred with the pack font, which has other letter widths
+		const int boxMid2 = run->_cells[0]._r.left + run->_endX, gameMid2 = game.left + game.right;
+		if (abs(boxMid2 - gameMid2) <= 4 && run->_text.size() > 2)
+			tx = ox + ((boxMid2 * scale) - (game.left * 2 * scale)) / 2 - textW / 2;
+		if (run->_cells[0]._r.left == prevRight && run->_cells[0]._r.top == prevTop)
+			tx = prevEndPx;
+		prevRight = run->_endX;
+		prevTop = run->_cells[0]._r.top;
+		prevEndPx = tx + textW;
 		const int cy = oy + (run->_cells[0]._r.top - game.top) * scale + scale * 9 / 2;
 		HiRes::drawText(_out, f, tx, cy - f->_ch / 2, run->_text, (col >> 16) & 0xFF, (col >> 8) & 0xFF, col & 0xFF, false);
+	}
+}
+
+void Screen::pruneButtons() {
+	// A button is only there while its picture is still on the screen
+	for (int i = (int)_artDraws.size() - 1; i >= 0; --i) {
+		HiArtDraw *d = _artDraws[i];
+		if (!d->_btn || d->_core.empty())
+			continue;
+		const int fw = d->_foot.width();
+		uint bad = 0;
+		for (uint k = 0; k < d->_core.size(); ++k) {
+			const int x = d->_foot.left + d->_core[k] % fw, y = d->_foot.top + d->_core[k] / fw;
+			if (*(const byte *)getBasePtr(x, y) != d->_coreVal[k])
+				++bad;
+		}
+		if (bad * 2 > d->_core.size()) {
+			delete d;
+			_artDraws.remove_at(i);
+		}
+	}
+	for (int i = (int)_hiBtns.size() - 1; i >= 0; --i) {
+		bool live = false;
+		for (uint k = 0; k < _artDraws.size() && !live; ++k)
+			live = _artDraws[k]->_btn && !_artDraws[k]->_foot.findIntersectingRect(_hiBtns[i]).isEmpty();
+		if (!live)
+			_hiBtns.remove_at(i);
 	}
 }
 

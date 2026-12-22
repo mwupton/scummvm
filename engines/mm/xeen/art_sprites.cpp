@@ -136,6 +136,7 @@ bool Screen::artBegin(const Shared::Xeen::SpriteResource *res, const Shared::Xee
 
 	HiArtDraw *d = new HiArtDraw();
 	d->_night = nightOutdoors() && !name.hasSuffix(".sky") && !name.contains("lava") && !name.contains("ember");
+	d->_dim = roofedMap() && name.hasSuffix(".srf") && (name.contains("water") || name.contains("grass") || name.contains("snow") || name.contains("swamp") || name.contains("desert") || name.contains("dirt"));
 	d->_img = img;
 	d->_flip = flip;
 	d->_fac16 = fac;
@@ -526,6 +527,8 @@ void Screen::applyArt(const Graphics::ManagedSurface &base, const Common::Rect &
 								sa += sp >> 24;
 								if (d->_night) {
 									sr += (((sp >> 16) & 0xFF) * 97) >> 8; sg += (((sp >> 8) & 0xFF) * 115) >> 8; sb += ((sp & 0xFF) * 174) >> 8;
+								} else if (d->_dim) {
+									sr += (((sp >> 16) & 0xFF) * 102) >> 8; sg += (((sp >> 8) & 0xFF) * 115) >> 8; sb += ((sp & 0xFF) * 133) >> 8;
 								} else {
 									sr += (sp >> 16) & 0xFF; sg += (sp >> 8) & 0xFF; sb += sp & 0xFF;
 								}
@@ -562,6 +565,13 @@ void Screen::applyArt(const Graphics::ManagedSurface &base, const Common::Rect &
 
 namespace MM {
 namespace Xeen {
+
+bool Screen::roofedMap() const {
+	if (!_vm->_map || _vm->_map->_isOutdoors)
+		return false;
+	const Common::String kind = Res.TERRAIN_TYPES[_vm->_map->mazeData()._wallKind];
+	return kind == "cave" || kind == "dung" || kind == "cstl";
+}
 
 bool Screen::nightOutdoors() const {
 	if (!_vm->_party || !_vm->_map)

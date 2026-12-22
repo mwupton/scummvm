@@ -853,6 +853,26 @@ void Screen::hudElement(int x, int y, int elem) {
 	}
 }
 
+bool Screen::drawFaceArt(const Character &c, int left, int top, int size) {
+	if (!_art.hasPack() || !c._faceSprites)
+		return false;
+	int frame = Res.FACE_CONDITION_FRAMES[const_cast<Character &>(c).worstCondition()];
+	Common::String name;
+	if (frame > 4) {
+		frame -= 5;
+		name = "dse.fac";
+	} else {
+		name = c._faceSprites->filename().baseName();
+		name.toLowercase();
+	}
+	Common::Point off;
+	const HiImage *img = artFrame(name, frame, off);
+	if (!img)
+		return false;
+	HiRes::drawScaled(_out, *img, left, top, size, HiDrawParams(), Common::Rect(0, 0, _out.w, _out.h));
+	return true;
+}
+
 void Screen::hudParty() {
 	Party &party = *_vm->_party;
 	const HiFont *fName = hf("b13"), *fSmall = hf("r11"), *fKey = hf("r10");
@@ -876,7 +896,8 @@ void Screen::hudParty() {
 					d[x * 2] = d[x * 2 + 1] = _palArgb[s[x]];
 			}
 		}
-		applyArt(_comp, Common::Rect(FACE_X[i], FACE_Y, FACE_X[i] + 32, FACE_Y + 32), px, py, 2);
+		if (!drawFaceArt(c, px, py, 64))
+			applyArt(_comp, Common::Rect(FACE_X[i], FACE_Y, FACE_X[i] + 32, FACE_Y + 32), px, py, 2);
 
 		if ((int)i == acting) {
 			HiRes::frameRect(_out, Common::Rect(row.left - 1, row.top - 1, row.right + 1, row.bottom + 1), 255, 236, 150, 255, 3);
@@ -1523,7 +1544,8 @@ void Screen::hudCharSheet(const Common::Rect &view) {
 		}
 	}
 
-	applyArt(_comp, Common::Rect(FACE_X[idx], FACE_Y, FACE_X[idx] + 32, FACE_Y + 32), face.left + 4, face.top + 4, 4);
+	if (!drawFaceArt(c, face.left + 4, face.top + 4, 128))
+		applyArt(_comp, Common::Rect(FACE_X[idx], FACE_Y, FACE_X[idx] + 32, FACE_Y + 32), face.left + 4, face.top + 4, 4);
 
 	// Attributes
 	static const char *const ATTR_NAMES[7] = { "Might", "Intellect", "Personality", "Endurance", "Speed", "Accuracy", "Luck" };

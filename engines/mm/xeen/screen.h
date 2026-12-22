@@ -291,6 +291,10 @@ private:
 	bool artBegin(const Shared::Xeen::SpriteResource *res, const Shared::Xeen::XSurface &dest, int frame,
 		const Common::Point &pos, const Common::Rect &bounds, uint flags, int scale);
 	void artEnd();
+	/**
+	 * Draws the redrawn portrait of a party member, if the pack has one
+	 */
+	bool drawFaceArt(const Character &c, int left, int top, int size);
 	const HiImage *artFrame(const Common::String &name, int frame, Common::Point &off);
 	void clearArt();
 	Common::Array<HiTextRun *> _textRuns;

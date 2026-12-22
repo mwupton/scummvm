@@ -195,6 +195,9 @@ bool Screen::layoutWanted(bool &fullScreen) {
 			fullScreen = true;
 		_overlays.push_back(b);
 	}
+	// The yes/no and number choices are a small scroll with buttons, drawn without a window
+	if (_overlays.empty() && (_vm->_mode == MODE_7 || _vm->_mode == MODE_8 || _vm->_mode == MODE_DIALOG_123))
+		_overlays.push_back(Common::Rect(226, 68, 294, 100));
 	if (_overlays.empty())
 		_hiBtns.clear();
 	if (_create._on)

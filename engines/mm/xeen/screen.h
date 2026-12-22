@@ -121,11 +121,31 @@ struct HiArtDraw {
 	int _ix, _iy;				// top-left of the picture, in 4x game pixels
 	bool _flip;
 	int _fac16;					// size of the picture, 16 = unscaled
+	int _res;					// pixels of the picture for each game pixel
 	Common::Rect _clip4;		// clip, in 4x game pixels
 	Common::Array<uint16> _core;	// pixels that the original sprite changed
 	Common::Array<byte> _coreVal;
 	Common::Array<byte> _bg;	// what was under the footprint
-	HiArtDraw() : _img(nullptr), _ix(0), _iy(0), _flip(false), _fac16(16) {}
+	HiArtDraw() : _img(nullptr), _ix(0), _iy(0), _flip(false), _fac16(16), _res(4) {}
+};
+
+struct HiTextCell {
+	Common::Rect _r;				// game pixels of the character cell
+	Common::Array<byte> _bg;		// what was under it
+	Common::Array<uint16> _core;	// pixels the glyph changed (index in the cell)
+	Common::Array<byte> _coreVal;
+};
+
+/**
+ * A run of characters written on one line in one colour, redrawn with the pack font
+ */
+struct HiTextRun {
+	Common::Array<HiTextCell> _cells;
+	Common::String _text;
+	byte _color;
+	bool _reduced;
+	int _endX;
+	HiTextRun() : _color(0), _reduced(false), _endX(0) {}
 };
 
 struct HiButton {
@@ -251,6 +271,19 @@ private:
 	void artEnd();
 	const HiImage *artFrame(const Common::String &name, int frame, Common::Point &off);
 	void clearArt();
+	Common::Array<HiTextRun *> _textRuns;
+	bool _txtCur = false;
+	HiTextCell _txtCell;
+	bool _txtReduced = false;
+	void applyText(const Graphics::ManagedSurface &base, const Common::Rect &game, int ox, int oy, int scale);
+public:
+	/**
+	 * Called by the font code around each character it writes, so that text can be
+	 * redrawn with the pack font
+	 */
+	void textBegin(const byte *cell, bool reduced);
+	void textEnd(int ch, int advance);
+private:
 public:
 	/**
 	 * Draws the redrawn sprites that are still valid over a scaled copy of the game screen.

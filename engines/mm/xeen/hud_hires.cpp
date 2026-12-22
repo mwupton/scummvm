@@ -632,7 +632,7 @@ void Screen::hudOverlays(const Common::Rect &view) {
 	const bool infoBelow = _hudSpellCaster != nullptr || _hudItemCharacter != nullptr;
 	const int availH = view.height() - (infoBelow ? 216 : 0);
 	int scale = 3;
-	while (scale > 1 && (box.width() * scale > view.width() - 16 || box.height() * scale > availH))
+	while (scale > 2 && (box.width() * scale > view.width() - 16 || box.height() * scale > availH))
 		--scale;
 	_ovlScale = scale;
 	int ox = view.left + view.width() / 2 - (box.left + box.right) * scale / 2;
@@ -1184,7 +1184,7 @@ void Screen::hudSpellInfo(const Common::Rect &view) {
 	Spells &spells = *_vm->_spells;
 	const int level = c.getCurrentLevel();
 	const HiFont *fHead = hf("b13"), *fText = hf("r13"), *fSmall = hf("r11");
-	const Common::Rect P(view.left + 12, view.bottom - 204, view.right - 12, view.bottom - 8);
+	const Common::Rect P(view.left + 12, view.bottom - 188, view.right - 12, view.bottom - 8);
 	hudPanel(P);
 
 	// Attack and healing spells with their damage
@@ -1267,7 +1267,7 @@ void Screen::hiTextDraw(int x, int y, const Common::String &s, int style) {
 }
 
 void Screen::hudItemInfo(const Common::Rect &view) {
-	const Common::Rect P(view.left + 12, view.bottom - 204, view.right - 12, view.bottom - 8);
+	const Common::Rect P(view.left + 12, view.bottom - 188, view.right - 12, view.bottom - 8);
 	hudPanel(P);
 	_hiText = true;
 	_hiTextOrg = Common::Point(P.left + 22, P.top + 14);

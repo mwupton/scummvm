@@ -518,6 +518,7 @@ void FontSurface::writeChar(uint16_t c, const Common::Rect &clipRect) {
 		y += (_big5Font->getFontHeight() - FONT_HEIGHT) / 2;
 	}
 	int yStart = y;
+	if (g_vm && g_vm->_screen) g_vm->_screen->textBegin((const byte *)getBasePtr(_writePos.x, _writePos.y), _fontReduced);
 
 	// Get pointers into font data and surface to write pixels to
 	int offset_charData;
@@ -552,6 +553,7 @@ void FontSurface::writeChar(uint16_t c, const Common::Rect &clipRect) {
 
 	addDirtyRect(Common::Rect(_writePos.x, yStart, _writePos.x + FONT_WIDTH,
 		yStart + FONT_HEIGHT));
+	if (g_vm && g_vm->_screen) g_vm->_screen->textEnd(c, _fontData[offset_charW]);
 	_writePos.x += _fontData[offset_charW];
 }
 

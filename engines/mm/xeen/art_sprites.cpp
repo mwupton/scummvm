@@ -32,7 +32,7 @@
 namespace MM {
 namespace Xeen {
 
-#define MAX_ART_DRAWS 400
+#define MAX_ART_DRAWS 2500
 
 static Common::String lowerName(Common::String s) {
 	s.toLowercase();
@@ -100,6 +100,7 @@ bool Screen::artBegin(const Shared::Xeen::SpriteResource *res, const Shared::Xee
 	if (!img)
 		return false;
 
+	const int RES = name.hasSuffix(".til") ? 12 : 4;
 	const Common::Point fs = res->getFrameSize(frame);
 	const int px = pos.x + ox, py = pos.y + oy;
 	const bool flip = (flags & Shared::Xeen::SPRFLAG_HORIZ_FLIPPED) != 0;
@@ -124,16 +125,17 @@ bool Screen::artBegin(const Shared::Xeen::SpriteResource *res, const Shared::Xee
 	d->_flip = flip;
 	d->_fac16 = fac;
 	const int W = img->width(), H = img->height();
-	const int ax = flip ? fs.x * 4 - aoff.x - W : aoff.x;
-	d->_ix = px * 4 + (ax * fac) / 16 + W * (16 - fac) / 32;
-	d->_iy = py * 4 + (aoff.y * fac) / 16;
+	const int ax = flip ? fs.x * RES - aoff.x - W : aoff.x;
+	d->_ix = px * RES + (ax * fac) / 16 + W * (16 - fac) / 32;
+	d->_iy = py * RES + (aoff.y * fac) / 16;
+	d->_res = RES;
 	const int sw = W * fac / 16, sh = H * fac / 16;
 
 	Common::Rect clip(bounds.left + ox, bounds.top + oy, bounds.right + ox, bounds.bottom + oy);
 	clip.clip(Common::Rect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT));
-	d->_clip4 = Common::Rect(clip.left * 4, clip.top * 4, clip.right * 4, clip.bottom * 4);
+	d->_clip4 = Common::Rect(clip.left * RES, clip.top * RES, clip.right * RES, clip.bottom * RES);
 
-	Common::Rect foot(d->_ix / 4, d->_iy / 4, (d->_ix + sw + 3) / 4, (d->_iy + sh + 3) / 4);
+	Common::Rect foot(d->_ix / RES, d->_iy / RES, (d->_ix + sw + RES - 1) / RES, (d->_iy + sh + RES - 1) / RES);
 	if (fac == 16)
 		foot.extend(Common::Rect(px, py, px + fs.x, py + fs.y));
 	foot.clip(clip);
@@ -170,13 +172,19 @@ void Screen::artEnd() {
 		}
 	}
 	if (d->_core.empty()) {
-		delete d;
-		return;
+		// The original sprite changed nothing (it matches what was there): watch every pixel
+		for (int y = 0; y < foot.height(); ++y) {
+			const byte *s = (const byte *)getBasePtr(foot.left, foot.top + y);
+			for (int x = 0; x < fw; ++x) {
+				d->_core.push_back(y * fw + x);
+				d->_coreVal.push_back(s[x]);
+			}
+		}
 	}
 
 	// Older pictures that this one covers are gone
 	for (int i = (int)_artDraws.size() - 1; i >= 0; --i) {
-		if (foot.contains(_artDraws[i]->_foot)) {
+		if (_artDraws[i]->_foot == foot || (foot.contains(_artDraws[i]->_foot) && _artDraws[i]->_img == d->_img)) {
 			delete _artDraws[i];
 			_artDraws.remove_at(i);
 		}
@@ -186,6 +194,156 @@ void Screen::artEnd() {
 		_artDraws.remove_at(0);
 	}
 	_artDraws.push_back(d);
+}
+
+void Screen::textBegin(const byte *cell, bool reduced) {
+	_txtCur = false;
+	if (!_hires || !_art.hasPack())
+		return;
+	const byte *base = (const byte *)getPixels();
+	const ptrdiff_t off = cell - base;
+	if (off < 0 || off >= (ptrdiff_t)pitch * h)
+		return;
+	const int sx = (int)(off % pitch), sy = (int)(off / pitch);
+	if (sx + 8 > SCREEN_WIDTH || sy + 9 > SCREEN_HEIGHT)
+		return;
+	_txtCell = HiTextCell();
+	_txtCell._r = Common::Rect(sx, sy, sx + 8, sy + 9);
+	_txtCell._bg.resize(8 * 9);
+	for (int y = 0; y < 9; ++y)
+		memcpy(&_txtCell._bg[y * 8], getBasePtr(sx, sy + y), 8);
+	_txtReduced = reduced;
+	_txtCur = true;
+}
+
+void Screen::textEnd(int ch, int advance) {
+	if (!_txtCur)
+		return;
+	_txtCur = false;
+	HiTextCell &c = _txtCell;
+	int hist[256];
+	memset(hist, 0, sizeof(hist));
+	for (int y = 0; y < 9; ++y) {
+		const byte *s = (const byte *)getBasePtr(c._r.left, c._r.top + y);
+		for (int x = 0; x < 8; ++x) {
+			if (s[x] != c._bg[y * 8 + x]) {
+				c._core.push_back(y * 8 + x);
+				c._coreVal.push_back(s[x]);
+				++hist[s[x]];
+			}
+		}
+	}
+	if (c._core.empty()) {
+		// Spaces and blanks: they only move the run on
+		if (!_textRuns.empty() && ch == ' ' && _textRuns.back()->_endX == c._r.left && _textRuns.back()->_cells[0]._r.top == c._r.top) {
+			_textRuns.back()->_text += ' ';
+			_textRuns.back()->_endX += advance;
+		}
+		return;
+	}
+	int best = 0;
+	for (int i = 1; i < 256; ++i)
+		if (hist[i] > hist[best])
+			best = i;
+
+	HiTextRun *run = _textRuns.empty() ? nullptr : _textRuns.back();
+	if (run && run->_cells[0]._r.top == c._r.top && run->_color == best && run->_reduced == _txtReduced
+			&& c._r.left - run->_endX > 0 && c._r.left - run->_endX <= 6) {
+		// A space was skipped
+		run->_text += ' ';
+		run->_endX = c._r.left;
+	}
+	if (run && run->_endX == c._r.left && run->_cells[0]._r.top == c._r.top && run->_color == best && run->_reduced == _txtReduced) {
+		run->_text += (char)ch;
+		run->_endX = c._r.left + advance;
+		run->_cells.push_back(c);
+		return;
+	}
+
+	// A new run: older text at the same place is gone
+	for (int i = (int)_textRuns.size() - 1; i >= 0; --i) {
+		if (_textRuns[i]->_cells[0]._r.top == c._r.top && !_textRuns[i]->_cells[0]._r.findIntersectingRect(c._r).isEmpty()) {
+			delete _textRuns[i];
+			_textRuns.remove_at(i);
+		}
+	}
+	if (_textRuns.size() >= 3000) {
+		delete _textRuns[0];
+		_textRuns.remove_at(0);
+	}
+	run = new HiTextRun();
+	run->_color = best;
+	run->_reduced = _txtReduced;
+	run->_text = Common::String::format("%c", ch);
+	run->_endX = c._r.left + advance;
+	run->_cells.push_back(c);
+	_textRuns.push_back(run);
+}
+
+void Screen::applyText(const Graphics::ManagedSurface &base, const Common::Rect &game, int ox, int oy, int scale) {
+	if (scale < 2)
+		return;
+	const HiFont *font = hf(scale >= 3 ? "b18" : "b13");
+	const HiFont *fontSmall = hf(scale >= 3 ? "b15" : "r11");
+	if (!font || !font->isValid())
+		return;
+
+	for (int i = 0; i < (int)_textRuns.size(); ++i) {
+		HiTextRun *run = _textRuns[i];
+		Common::Rect box = run->_cells[0]._r;
+		for (uint k = 1; k < run->_cells.size(); ++k)
+			box.extend(run->_cells[k]._r);
+		if (box.findIntersectingRect(game).isEmpty())
+			continue;
+
+		// Still the original glyphs?
+		uint total = 0, bad = 0;
+		for (uint k = 0; k < run->_cells.size(); ++k) {
+			const HiTextCell &c = run->_cells[k];
+			for (uint j = 0; j < c._core.size(); ++j) {
+				const int x = c._r.left + c._core[j] % 8, y = c._r.top + c._core[j] / 8;
+				++total;
+				if (*(const byte *)base.getBasePtr(x, y) != c._coreVal[j])
+					++bad;
+			}
+		}
+		if (bad * 2 > total) {
+			delete run;
+			_textRuns.remove_at(i--);
+			continue;
+		}
+
+		// Put back what was under the glyphs
+		for (uint k = 0; k < run->_cells.size(); ++k) {
+			const HiTextCell &c = run->_cells[k];
+			Common::Array<byte> isCore(72, 0);
+			for (uint j = 0; j < c._core.size(); ++j)
+				isCore[c._core[j]] = 1;
+			for (int y = 0; y < 9; ++y) {
+				for (int x = 0; x < 8; ++x) {
+					const int gx = c._r.left + x, gy = c._r.top + y;
+					if (!game.contains(Common::Point(gx, gy)))
+						continue;
+					const byte idx = isCore[y * 8 + x] ? c._bg[y * 8 + x] : *(const byte *)base.getBasePtr(gx, gy);
+					const uint32 col = _palArgb[idx];
+					for (int sy = 0; sy < scale; ++sy) {
+						uint32 *d = (uint32 *)_out.getBasePtr(ox + (gx - game.left) * scale, oy + (gy - game.top) * scale + sy);
+						for (int sx = 0; sx < scale; ++sx)
+							d[sx] = col;
+					}
+				}
+			}
+		}
+
+		// The text, with the pack font
+		const HiFont *f = run->_reduced ? fontSmall : font;
+		const uint32 col = _palArgb[run->_color];
+		const int boxW = (run->_endX - run->_cells[0]._r.left) * scale;
+		const int textW = HiRes::textWidth(f, run->_text);
+		const int tx = ox + (run->_cells[0]._r.left - game.left) * scale + MAX(0, (boxW - textW) / 2);
+		const int cy = oy + (run->_cells[0]._r.top - game.top) * scale + scale * 9 / 2;
+		HiRes::drawText(_out, f, tx, cy - f->_ch / 2, run->_text, (col >> 16) & 0xFF, (col >> 8) & 0xFF, col & 0xFF, false);
+	}
 }
 
 void Screen::clearArt() {
@@ -231,31 +389,30 @@ void Screen::applyArt(const Graphics::ManagedSurface &base, const Common::Rect &
 					uint32 *dst = (uint32 *)_out.getBasePtr(ox + (gx - game.left) * scale, oy + (gy - game.top) * scale + sy);
 					for (int sx = 0; sx < scale; ++sx) {
 						uint32 c = under;
-						// Average a few samples of the picture when it is shrunk
-						const int taps = (scale != 4) ? 4 : 1;
-						uint32 sa = 0, sr = 0, sg = 0, sb = 0;
-						for (int t = 0; t < taps; ++t) {
-							// position in 1/16 of a pixel of the 4x picture
-							int fx, fy;
-							if (taps == 1) {
-								fx = (gx * 4 + (sx * 4 + 2) / scale) * 16;
-								fy = py * 16;
-							} else {
-								fx = gx * 64 + (sx * 4 + 1 + (t & 1) * 2) * 16 / scale;
-								fy = gy * 64 + (sy * 4 + 1 + (t >> 1) * 2) * 16 / scale;
+						// Average samples of the picture when it is shrunk
+						const int res = d->_res;
+						const int n = CLIP((res + scale - 1) / scale, 1, 4);
+						uint32 sa = 0, sr = 0, sg = 0, sb = 0, cnt = 0;
+						for (int ty = 0; ty < n; ++ty) {
+							for (int tx = 0; tx < n; ++tx) {
+								++cnt;
+								// position in 1/16 of a pixel of the picture
+								const int fx = gx * 16 * res + ((sx * 2 * n + 2 * tx + 1) * 8 * res) / (n * scale);
+								const int fy = gy * 16 * res + ((sy * 2 * n + 2 * ty + 1) * 8 * res) / (n * scale);
+								const int tpx = fx / 16, tpy = fy / 16;
+								if (tpx < d->_clip4.left || tpx >= d->_clip4.right || tpy < d->_clip4.top || tpy >= d->_clip4.bottom)
+									continue;
+								int ax = (tpx - d->_ix) * 16 / d->_fac16;
+								const int ay = (tpy - d->_iy) * 16 / d->_fac16;
+								if (d->_flip)
+									ax = lv._w - 1 - ax;
+								if (ax < 0 || ax >= lv._w || ay < 0 || ay >= lv._h)
+									continue;
+								const uint32 sp = lv._px[ay * lv._w + ax];
+								sa += sp >> 24; sr += (sp >> 16) & 0xFF; sg += (sp >> 8) & 0xFF; sb += sp & 0xFF;
 							}
-							const int tpx = fx / 16, tpy = fy / 16;
-							if (tpx < d->_clip4.left || tpx >= d->_clip4.right || tpy < d->_clip4.top || tpy >= d->_clip4.bottom)
-								continue;
-							int ax = (tpx - d->_ix) * 16 / d->_fac16;
-							const int ay = (tpy - d->_iy) * 16 / d->_fac16;
-							if (d->_flip)
-								ax = lv._w - 1 - ax;
-							if (ax < 0 || ax >= lv._w || ay < 0 || ay >= lv._h)
-								continue;
-							const uint32 sp = lv._px[ay * lv._w + ax];
-							sa += sp >> 24; sr += (sp >> 16) & 0xFF; sg += (sp >> 8) & 0xFF; sb += sp & 0xFF;
 						}
+						const int taps = cnt;
 						if (sa) {
 							const uint32 a = sa / taps;
 							const uint32 ia = 255 - a;
@@ -270,6 +427,7 @@ void Screen::applyArt(const Graphics::ManagedSurface &base, const Common::Rect &
 			}
 		}
 	}
+	applyText(base, game, ox, oy, scale);
 }
 
 } // End of namespace Xeen

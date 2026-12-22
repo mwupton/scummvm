@@ -790,7 +790,7 @@ void Screen::hudOverlays(const Common::Rect &view) {
 			for (int sy = 0; sy < scale; ++sy) {
 				uint32 *d = (uint32 *)_out.getBasePtr(dest.left, dest.top + y * scale + sy);
 				for (int x = 0; x < r.width(); ++x) {
-					if (_skinPanel && (x < 7 || y < 7 || x >= r.width() - 7 || y >= r.height() - 10))
+					if (_skinPanel && (x < 9 || y < 14 || x >= r.width() - 9 || y >= r.height() - 12))
 						continue;	// the old frame of the window
 					if (_skinPanel && _skinBg[s[x]] && !(!_partyScreen && inButtonPlate(r.left + x, r.top + y)))
 						continue;	// the parchment shows through
@@ -1375,6 +1375,17 @@ const int BLUE_R = 40, BLUE_G = 70, BLUE_B = 170;
 }
 
 void Screen::hudPanel(const Common::Rect &P) {
+	if (const HiImage *parch = _art.image("ui/window_parchment.png")) {
+		const bool big = P.width() > 800;
+		const Common::Rect panel(P.left - (big ? 12 : 16), P.top - (big ? 8 : 16), P.right + (big ? 12 : 16), P.bottom + (big ? 8 : 16));
+		const int m = MIN(56, MIN(panel.width(), panel.height()) / 2);
+		for (int k = 0; k < 4; ++k) {
+			const Common::Rect sh(panel.left + 3 + (k & 1) * 6, panel.top + 3 + (k >> 1) * 6, panel.right + 3 + (k & 1) * 6, panel.bottom + 3 + (k >> 1) * 6);
+			drawNineSlice(_out, *parch, sh, m, 29 * 256 / 100, nullptr);
+		}
+		drawNineSlice(_out, *parch, panel, m, 0, nullptr);
+		return;
+	}
 	HiRes::fillRect(_out, Common::Rect(P.left + 6, P.top + 8, P.right + 6, P.bottom + 8), 0, 0, 0, 110);
 	for (int y = 0; y < P.height(); ++y) {
 		const int t = y * 40 / P.height();

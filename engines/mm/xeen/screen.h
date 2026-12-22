@@ -394,6 +394,7 @@ public:
 	 * Returns true when the game is shown in the 1280x720 true colour mode
 	 */
 	bool isHires() const { return _hires; }
+	const HiImage *cursorArt(Common::Point &off) { return artFrame("mouse.icn", 0, off); }
 
 	/**
 	 * Returns true if the redrawn art is wanted by the settings

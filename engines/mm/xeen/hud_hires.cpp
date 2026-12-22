@@ -177,7 +177,7 @@ Common::Rect Screen::hiRect(const char *name) const {
 
 bool Screen::legacyOverlayActive() const {
 	return _boostActive || _hudSpellCaster || _hudItemCharacter
-		|| (_hudCharacter && !(_hudCharSheet && _hiHudOk)) || _hudMapActive;
+		|| (_hudCharacter && !(_hudCharSheet && _hiHudOk));
 }
 
 void Screen::setMouse(const Common::Point &pt, int button) {
@@ -1021,7 +1021,9 @@ void Screen::renderHud() {
 	hudView(view);
 	hudMonsters(view, now);
 	_hiZones.clear();
-	if (_hudJournalActive)
+	if (_hudMapActive)
+		hudBigMap(view);
+	else if (_hudJournalActive)
 		hudJournal(view);
 	else if (_hudTeleportActive)
 		hudTeleport(view);
@@ -1088,6 +1090,31 @@ static void hiWrap(const HiFont *f, const Common::String &text, int width, Commo
 	}
 	if (!line.empty())
 		lines.push_back(line);
+}
+
+void Screen::hudBigMap(const Common::Rect &view) {
+	// The automap's tiles are drawn by the game in a 16x16 grid of 10x8 pixel cells.
+	// Show that area at 3x, with the redrawn tiles over it
+	const Common::Rect src(80, 38, 240, 166);
+	const int scale = 3;
+	const int w = src.width() * scale, h = src.height() * scale;
+	const int left = view.left + (view.width() - w) / 2, top = view.top + (view.height() - h) / 2;
+	const Common::Rect outer(left - 14, top - 14, left + w + 14, top + h + 14);
+	HiRes::fillRect(_out, Common::Rect(outer.left + 6, outer.top + 8, outer.right + 6, outer.bottom + 8), 0, 0, 0, 110);
+	HiRes::fillRect(_out, outer, 22, 24, 32);
+	HiRes::frameRect(_out, outer, GOLD_R, GOLD_G, GOLD_B, 255, 2);
+	for (int y = 0; y < src.height(); ++y) {
+		const byte *s = (const byte *)getBasePtr(src.left, src.top + y);
+		for (int sy = 0; sy < scale; ++sy) {
+			uint32 *d = (uint32 *)_out.getBasePtr(left, top + y * scale + sy);
+			for (int x = 0; x < src.width(); ++x) {
+				const uint32 c = _palArgb[s[x]];
+				for (int sx = 0; sx < scale; ++sx)
+					d[x * scale + sx] = c;
+			}
+		}
+	}
+	applyArt(*this, src, left, top, scale);
 }
 
 void Screen::hudJournal(const Common::Rect &view) {

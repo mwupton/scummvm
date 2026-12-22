@@ -223,29 +223,42 @@ void Screen::applyArt(const Graphics::ManagedSurface &base, const Common::Rect &
 				const byte idx = core[fi] ? d->_bg[fi] : *(const byte *)base.getBasePtr(gx, gy);
 				const uint32 under = _palArgb[idx];
 				for (int sy = 0; sy < scale; ++sy) {
-					const int py = gy * 4 + (sy * 4 + 2) / scale;
+					const int py = gy * 4 + (sy * 4 + 2) / scale; (void)py;
 					uint32 *dst = (uint32 *)_out.getBasePtr(ox + (gx - game.left) * scale, oy + (gy - game.top) * scale + sy);
 					for (int sx = 0; sx < scale; ++sx) {
-						const int px = gx * 4 + (sx * 4 + 2) / scale;
 						uint32 c = under;
-						if (px >= d->_clip4.left && px < d->_clip4.right && py >= d->_clip4.top && py < d->_clip4.bottom) {
-							int ax = (px - d->_ix) * 16 / d->_fac16;
-							const int ay = (py - d->_iy) * 16 / d->_fac16;
+						// Average a few samples of the picture when it is shrunk
+						const int taps = (scale != 4) ? 4 : 1;
+						uint32 sa = 0, sr = 0, sg = 0, sb = 0;
+						for (int t = 0; t < taps; ++t) {
+							// position in 1/16 of a pixel of the 4x picture
+							int fx, fy;
+							if (taps == 1) {
+								fx = (gx * 4 + (sx * 4 + 2) / scale) * 16;
+								fy = py * 16;
+							} else {
+								fx = gx * 64 + (sx * 4 + 1 + (t & 1) * 2) * 16 / scale;
+								fy = gy * 64 + (sy * 4 + 1 + (t >> 1) * 2) * 16 / scale;
+							}
+							const int tpx = fx / 16, tpy = fy / 16;
+							if (tpx < d->_clip4.left || tpx >= d->_clip4.right || tpy < d->_clip4.top || tpy >= d->_clip4.bottom)
+								continue;
+							int ax = (tpx - d->_ix) * 16 / d->_fac16;
+							const int ay = (tpy - d->_iy) * 16 / d->_fac16;
 							if (d->_flip)
 								ax = lv._w - 1 - ax;
-							if (ax >= 0 && ax < lv._w && ay >= 0 && ay < lv._h) {
-								const uint32 s = lv._px[ay * lv._w + ax];
-								const uint32 a = s >> 24;
-								if (a == 255) {
-									c = s;
-								} else if (a) {
-									const uint32 ia = 255 - a;
-									const uint32 r = ((s >> 16) & 0xFF) + (((c >> 16) & 0xFF) * ia) / 255;
-									const uint32 g = ((s >> 8) & 0xFF) + (((c >> 8) & 0xFF) * ia) / 255;
-									const uint32 b = (s & 0xFF) + ((c & 0xFF) * ia) / 255;
-									c = 0xFF000000 | (MIN(r, 255U) << 16) | (MIN(g, 255U) << 8) | MIN(b, 255U);
-								}
-							}
+							if (ax < 0 || ax >= lv._w || ay < 0 || ay >= lv._h)
+								continue;
+							const uint32 sp = lv._px[ay * lv._w + ax];
+							sa += sp >> 24; sr += (sp >> 16) & 0xFF; sg += (sp >> 8) & 0xFF; sb += sp & 0xFF;
+						}
+						if (sa) {
+							const uint32 a = sa / taps;
+							const uint32 ia = 255 - a;
+							const uint32 r = sr / taps + (((c >> 16) & 0xFF) * ia) / 255;
+							const uint32 g = sg / taps + (((c >> 8) & 0xFF) * ia) / 255;
+							const uint32 b = sb / taps + ((c & 0xFF) * ia) / 255;
+							c = 0xFF000000 | (MIN(r, 255U) << 16) | (MIN(g, 255U) << 8) | MIN(b, 255U);
 						}
 						dst[sx] = c;
 					}

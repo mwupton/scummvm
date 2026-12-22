@@ -269,6 +269,7 @@ private:
 	void hudMonsters(const Common::Rect &view, uint32 now);
 	void hudCharSheet(const Common::Rect &view);
 	void hudJournal(const Common::Rect &view);
+	void hudBigMap(const Common::Rect &view);
 	void hudTeleport(const Common::Rect &view);
 	void hudPanel(const Common::Rect &panel);
 	void hudParty();

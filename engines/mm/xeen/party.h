@@ -77,6 +77,12 @@ public:
 	 * Empties the extra backpack pages
 	 */
 	void clearExtraItems();
+
+	/**
+	 * Synchronizes the extra Lloyd's Beacon slots (2-5) of every character.
+	 * Not part of the original character data format.
+	 */
+	void synchronizeBeacons(Common::Serializer &s);
 };
 
 class Treasure {

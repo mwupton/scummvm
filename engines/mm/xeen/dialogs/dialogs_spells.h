@@ -157,6 +157,10 @@ private:
 
 	LloydsBeacon(XeenEngine *vm) : ButtonContainer(vm) {}
 
+	static void getSlot(Character &c, int slot, int &map, int &side, Common::Point &pos);
+	static void setSlot(Character &c, int slot, int map, int side, const Common::Point &pos);
+	void drawList(Window &w, Character &c, int selected, Common::String *ttsMessage);
+
 	bool execute();
 
 	void loadButtons();

@@ -209,6 +209,18 @@ void Roster::synchronizeExtraItems(Common::Serializer &s) {
 	}
 }
 
+void Roster::synchronizeBeacons(Common::Serializer &s) {
+	for (uint i = 0; i < TOTAL_CHARACTERS; ++i) {
+		Character &c = (*this)[i];
+		for (int n = 0; n < 4; ++n) {
+			s.syncAsByte(c._lloydExtra[n]._map);
+			s.syncAsByte(c._lloydExtra[n]._side);
+			s.syncAsByte(c._lloydExtra[n]._pos.x);
+			s.syncAsByte(c._lloydExtra[n]._pos.y);
+		}
+	}
+}
+
 void Roster::clearExtraItems() {
 	for (uint i = 0; i < TOTAL_CHARACTERS; ++i) {
 		Character &c = (*this)[i];

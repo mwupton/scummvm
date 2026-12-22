@@ -142,6 +142,14 @@ public:
 	MiscItems _misc;
 	InventoryItemsGroup _items;
 	int _lloydSide;
+	/**
+	 * Extra Lloyd's Beacon destinations (slots 2-5). Slot 1 is the original
+	 * _lloydMap/_lloydSide/_lloydPosition fields, so old saves still work.
+	 */
+	struct LloydSlot {
+		int _map = 0, _side = 0;
+		Common::Point _pos;
+	} _lloydExtra[4];
 	AttributePair _fireResistance;
 	AttributePair _coldResistance;
 	AttributePair _electricityResistance;

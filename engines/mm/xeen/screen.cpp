@@ -166,8 +166,12 @@ bool Screen::layoutWanted(bool &fullScreen) {
 	fullScreen = false;
 	_overlays.clear();
 	if (_classicDepth > 0 || _vm->_mode == MODE_STARTUP || _vm->_gameMode == GMODE_MENU || _vm->_gameMode == GMODE_STARTUP
-			|| !_vm->_party || _vm->_party->_activeParty.empty() || !_vm->_windows)
+			|| !_vm->_party || _vm->_party->_activeParty.empty() || !_vm->_windows) {
+		// Menu and intro pictures must not linger into the game
+		if (_vm->_mode == MODE_STARTUP || _vm->_gameMode == GMODE_MENU || _vm->_gameMode == GMODE_STARTUP)
+			clearArt();
 		return false;
+	}
 
 	// Any open dialog window is shown at its original size over the view.
 	// A window covering the whole screen means a full-screen display

@@ -212,7 +212,9 @@ void Screen::artEnd() {
 			}
 		}
 	}
-	if (d->_core.empty()) {
+	if (d->_core.empty() || (foot.width() * foot.height() > 3000 && (int)d->_core.size() * 20 < foot.width() * foot.height())) {
+		d->_core.clear();
+		d->_coreVal.clear();
 		// The original sprite changed nothing (it matches what was there): watch every pixel
 		for (int y = 0; y < foot.height(); ++y) {
 			const byte *s = (const byte *)getBasePtr(foot.left, foot.top + y);
@@ -412,6 +414,7 @@ void Screen::applyArt(const Graphics::ManagedSurface &base, const Common::Rect &
 	// that the older picture is gone. Go from the newest to the oldest
 	const bool owner = (const void *)&base == (const void *)this;
 	Common::Array<byte> later(SCREEN_WIDTH * SCREEN_HEIGHT, 0);
+	Common::Array<int16> newest(SCREEN_WIDTH * SCREEN_HEIGHT, -1);
 	Common::Array<byte> valid(_artDraws.size(), 1);
 	for (int i = (int)_artDraws.size() - 1; i >= 0; --i) {
 		HiArtDraw *d = _artDraws[i];
@@ -424,7 +427,9 @@ void Screen::applyArt(const Graphics::ManagedSurface &base, const Common::Rect &
 			if (!later[y * SCREEN_WIDTH + x] && *(const byte *)base.getBasePtr(x, y) != d->_coreVal[k])
 				++bad;
 		}
-		if (bad * 2 > d->_core.size()) {
+		// A big picture (the sky) can be mostly covered by walls and still be there
+		const bool big = false;
+		if (big ? bad * 20 > d->_core.size() * 19 : bad * 2 > d->_core.size()) {
 			// Only the screen itself says that the picture is gone: the other surfaces are copies
 			// that can differ
 			valid[i] = 0;
@@ -438,6 +443,8 @@ void Screen::applyArt(const Graphics::ManagedSurface &base, const Common::Rect &
 		for (uint k = 0; k < d->_core.size(); ++k) {
 			const int x = d->_foot.left + d->_core[k] % fw, y = d->_foot.top + d->_core[k] / fw;
 			later[y * SCREEN_WIDTH + x] = 1;
+			if (newest[y * SCREEN_WIDTH + x] < 0)
+				newest[y * SCREEN_WIDTH + x] = i;
 		}
 	}
 
@@ -462,12 +469,15 @@ void Screen::applyArt(const Graphics::ManagedSurface &base, const Common::Rect &
 			for (int gx = inter.left; gx < inter.right; ++gx) {
 				const int fi = (gy - d->_foot.top) * fw + (gx - d->_foot.left);
 				// Inside a dialog: something else was drawn over this pixel after the picture
+				if (core[fi] && !_skinOn && newest[gy * SCREEN_WIDTH + gx] <= i && *(const byte *)base.getBasePtr(gx, gy) != cval[fi])
+					continue;
 				if (_skinOn && (core[fi] ? *(const byte *)base.getBasePtr(gx, gy) != cval[fi] : *(const byte *)base.getBasePtr(gx, gy) != d->_bg[fi]))
 					continue;
 				const byte idx = core[fi] ? d->_bg[fi] : *(const byte *)base.getBasePtr(gx, gy);
 				const int wi = (gy - game.top) * game.width() + (gx - game.left);
 				const bool layered = written[wi] != 0 && core[fi];
 				const uint32 under = skinColor(idx, gx, gy);
+				bool opq = true;
 				for (int sy = 0; sy < scale; ++sy) {
 					const int py = gy * 4 + (sy * 4 + 2) / scale; (void)py;
 					uint32 *dst = (uint32 *)_out.getBasePtr(ox + (gx - game.left) * scale, oy + (gy - game.top) * scale + sy);
@@ -492,7 +502,24 @@ void Screen::applyArt(const Graphics::ManagedSurface &base, const Common::Rect &
 									ax = lv._w - 1 - ax;
 								if (ax < 0 || ax >= lv._w || ay < 0 || ay >= lv._h)
 									continue;
-								const uint32 sp = lv._px[ay * lv._w + ax];
+								uint32 sp = lv._px[ay * lv._w + ax];
+								if (d->_fac16 > 16) {
+									// Enlarged: bilinear on the picture, in 1/16 of a picture pixel
+									int ux = (fx - d->_ix * 16) * 16 / d->_fac16 - 8;
+									const int uy = (fy - d->_iy * 16) * 16 / d->_fac16 - 8;
+									if (d->_flip)
+										ux = lv._w * 16 - 16 - ux;
+									const int x0 = (ux >> 4), y0 = (uy >> 4), wx = ux & 15, wy = uy & 15;
+									uint32 acc[4] = { 0, 0, 0, 0 };
+									for (int q = 0; q < 4; ++q) {
+										const int qx = CLIP(x0 + (q & 1), 0, lv._w - 1), qy = CLIP(y0 + (q >> 1), 0, lv._h - 1);
+										const int wgt = ((q & 1) ? wx : 16 - wx) * ((q >> 1) ? wy : 16 - wy);
+										const uint32 qp = lv._px[qy * lv._w + qx];
+										acc[0] += (qp >> 24) * wgt; acc[1] += ((qp >> 16) & 0xFF) * wgt;
+										acc[2] += ((qp >> 8) & 0xFF) * wgt; acc[3] += (qp & 0xFF) * wgt;
+									}
+									sp = ((acc[0] >> 8) << 24) | ((acc[1] >> 8) << 16) | ((acc[2] >> 8) << 8) | (acc[3] >> 8);
+								}
 								sa += sp >> 24;
 								if (d->_night) {
 									sr += (((sp >> 16) & 0xFF) * 97) >> 8; sg += (((sp >> 8) & 0xFF) * 115) >> 8; sb += ((sp & 0xFF) * 174) >> 8;
@@ -502,6 +529,8 @@ void Screen::applyArt(const Graphics::ManagedSurface &base, const Common::Rect &
 							}
 						}
 						const int taps = cnt;
+						if (sa / taps < 250)
+							opq = false;
 						if (!sa && !core[fi]) {
 							// nothing of this picture here, keep what is already there
 							continue;
@@ -517,7 +546,7 @@ void Screen::applyArt(const Graphics::ManagedSurface &base, const Common::Rect &
 						dst[sx] = c;
 					}
 				}
-				if (core[fi])
+				if (core[fi] || opq)
 					written[wi] = 1;
 			}
 		}

@@ -629,6 +629,8 @@ void fontOffsets(bool reduced, int &glyphs, int &widths) {
 } // End of anonymous namespace
 
 int Screen::textWidth(const Common::String &s, bool reduced) const {
+	if (_hiText)
+		return HiRes::textWidth(const_cast<Screen *>(this)->hf("r12"), s) * 5 / 9;
 	if (!FontData::_fontData)
 		return s.size() * 6;
 	int glyphs, widths;
@@ -640,6 +642,10 @@ int Screen::textWidth(const Common::String &s, bool reduced) const {
 }
 
 int Screen::drawText(int x, int y, const Common::String &s, int style, bool reduced, int maxX) {
+	if (_hiText) {
+		hiTextDraw(x, y, s, style);
+		return x + textWidth(s, reduced);
+	}
 	if (!FontData::_fontData)
 		return x;
 	int glyphs, widths;
@@ -980,6 +986,12 @@ void Screen::drawBottomBar() {
 }
 
 void Screen::infoAreas(Common::Rect &a, Common::Rect &b) {
+	if (_hiText) {
+		// The redrawn panel has two fixed areas side by side
+		a = Common::Rect(0, 0, 214, 104);
+		b = Common::Rect(218, 0, 432, 104);
+		return;
+	}
 	// Space in the view that the open dialogs leave free
 	const int left = HUD_VIEW_IMG_X, right = HUD_VIEW_IMG_X + 432, bottom = 262;
 	int dlgLeft = BACKEND_WIDTH, dlgBottom = HUD_VIEW_IMG_Y + 140;
@@ -1047,6 +1059,10 @@ bool iconPixel(int elem, int row, int col) {
 } // End of anonymous namespace
 
 void Screen::drawElementIcon(int x, int y, int elem) {
+	if (_hiText) {
+		hudElement(_hiTextOrg.x + x * 9 / 5, _hiTextOrg.y + y * 9 / 5, elem);
+		return;
+	}
 	elem = CLIP(elem, 0, 6);
 	const byte *col = ELEMENT_COLORS[elem];
 	const byte main = artColor(col[0], col[1], col[2]);

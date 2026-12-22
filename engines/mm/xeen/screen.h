@@ -272,6 +272,12 @@ private:
 	void hudJournal(const Common::Rect &view);
 	void hudBigMap(const Common::Rect &view);
 	void hudSpellInfo(const Common::Rect &view);
+	void hudItemInfo(const Common::Rect &view);
+	void hiTextDraw(int x, int y, const Common::String &s, int style);
+	// While set, the text and icons of the original information panels are drawn
+	// in the redrawn style, at 9/5 of their size from _hiTextOrg
+	bool _hiText = false;
+	Common::Point _hiTextOrg;
 	Common::String spellDamageText(const Character &c, int spellId) const;
 	bool spellDetails(int spellId, Common::String &type, int &elem, Common::String &range) const;
 	void hudTeleport(const Common::Rect &view);

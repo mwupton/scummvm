@@ -176,7 +176,7 @@ Common::Rect Screen::hiRect(const char *name) const {
 }
 
 bool Screen::legacyOverlayActive() const {
-	return _boostActive || _hudItemCharacter
+	return _boostActive
 		|| (_hudCharacter && !(_hudCharSheet && _hiHudOk));
 }
 
@@ -210,7 +210,7 @@ void Screen::updateHires() {
 	if (wanted) {
 		loadHiLayout();
 		mode = (_hiHudOk && !legacyOverlayActive()) ? HM_HUD : HM_LEGACY;
-		if (mode == HM_HUD && !_hudSpellCaster && _vm->_mode == MODE_COMBAT) {
+		if (mode == HM_HUD && !_hudSpellCaster && !_hudItemCharacter && _vm->_mode == MODE_COMBAT) {
 			// The list of monsters of the original combat screen sits in the right
 			// hand panel: the redrawn interface has its own target panel instead
 			for (int i = (int)_overlays.size() - 1; i >= 0; --i) {
@@ -580,7 +580,7 @@ void Screen::hudOverlays(const Common::Rect &view) {
 	for (const Common::Rect &r : _overlays)
 		box.extend(r);
 	// Screens with an information panel under the windows leave room for it
-	const bool infoBelow = _hudSpellCaster != nullptr;
+	const bool infoBelow = _hudSpellCaster != nullptr || _hudItemCharacter != nullptr;
 	const int availH = view.height() - (infoBelow ? 216 : 0);
 	int scale = 3;
 	while (scale > 1 && (box.width() * scale > view.width() - 16 || box.height() * scale > availH))
@@ -612,7 +612,7 @@ void Screen::hudOverlays(const Common::Rect &view) {
 }
 
 Common::Point Screen::hudMouseToGame(const Common::Point &pt) const {
-	if (_hudCharacter && _hudCharSheet) {
+	if (_hudCharacter && _hudCharSheet && !_hudItemCharacter && !_hudSpellCaster) {
 		for (const HudZone &z : _hiZones) {
 			if (z._rect.contains(pt))
 				return z._target;
@@ -1034,12 +1034,14 @@ void Screen::renderHud() {
 		hudJournal(view);
 	else if (_hudTeleportActive)
 		hudTeleport(view);
-	else if (_hudCharacter && _hudCharSheet)
+	else if (_hudCharacter && _hudCharSheet && !_hudItemCharacter && !_hudSpellCaster)
 		hudCharSheet(view);
 	else {
 		hudOverlays(view);
 		if (_hudSpellCaster)
 			hudSpellInfo(view);
+		else if (_hudItemCharacter)
+			hudItemInfo(view);
 	}
 
 	// Compass
@@ -1200,6 +1202,27 @@ void Screen::hudSpellInfo(const Common::Rect &view) {
 		y += 20;
 		HiRes::drawText(_out, fSmall, x, y, Common::String::format("Bonus +%d percent", spells.getSpellPowerBonus(c)), 110, 84, 56, false);
 	}
+}
+
+void Screen::hiTextDraw(int x, int y, const Common::String &s, int style) {
+	// Colours of the text styles on parchment: ink, head, ok, bad, value, gold, engraved, dim, blue
+	static const int COL[9][3] = {
+		{ INK_R, INK_G, INK_B }, { HEAD_R, HEAD_G, HEAD_B }, { OK_R, OK_G, OK_B }, { BAD_R, BAD_G, BAD_B },
+		{ INK_R, INK_G, INK_B }, { 150, 100, 20 }, { INK_R, INK_G, INK_B }, { 110, 84, 56 }, { BLUE_R, BLUE_G, BLUE_B }
+	};
+	const int st = CLIP(style, 0, 8);
+	const bool bold = style == 1 || style == 4;
+	HiRes::drawText(_out, hf(bold ? "b13" : "r12"), _hiTextOrg.x + x * 9 / 5, _hiTextOrg.y + y * 9 / 5 - 2, s,
+		COL[st][0], COL[st][1], COL[st][2], false);
+}
+
+void Screen::hudItemInfo(const Common::Rect &view) {
+	const Common::Rect P(view.left + 12, view.bottom - 204, view.right - 12, view.bottom - 8);
+	hudPanel(P);
+	_hiText = true;
+	_hiTextOrg = Common::Point(P.left + 22, P.top + 14);
+	drawItemBreakdown();
+	_hiText = false;
 }
 
 void Screen::hudJournal(const Common::Rect &view) {

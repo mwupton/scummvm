@@ -1621,6 +1621,20 @@ void Screen::drawSpellInfo() {
 	}
 }
 
+Common::String Screen::spellDamageText(const Character &c, int spellId) const {
+	return damageText(*_vm->_spells, c, spellId);
+}
+
+bool Screen::spellDetails(int spellId, Common::String &type, int &elem, Common::String &range) const {
+	const SpellDamageInfo *d = findSpellDamage(spellId);
+	if (!d)
+		return false;
+	type = d->_type;
+	elem = elementFromName(d->_type);
+	range = rangeName(d->_range);
+	return true;
+}
+
 void Screen::drawItemCompare(const Common::Rect &r) {
 	const Character &c = *_hudItemCharacter;
 	const XeenItem &sel = *_hudItemSelected;

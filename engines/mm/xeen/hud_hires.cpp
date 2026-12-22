@@ -176,7 +176,7 @@ Common::Rect Screen::hiRect(const char *name) const {
 }
 
 bool Screen::legacyOverlayActive() const {
-	return _boostActive || _hudSpellCaster || _hudItemCharacter
+	return _boostActive || _hudItemCharacter
 		|| (_hudCharacter && !(_hudCharSheet && _hiHudOk));
 }
 
@@ -210,7 +210,7 @@ void Screen::updateHires() {
 	if (wanted) {
 		loadHiLayout();
 		mode = (_hiHudOk && !legacyOverlayActive()) ? HM_HUD : HM_LEGACY;
-		if (mode == HM_HUD) {
+		if (mode == HM_HUD && !_hudSpellCaster && _vm->_mode == MODE_COMBAT) {
 			// The list of monsters of the original combat screen sits in the right
 			// hand panel: the redrawn interface has its own target panel instead
 			for (int i = (int)_overlays.size() - 1; i >= 0; --i) {
@@ -579,11 +579,17 @@ void Screen::hudOverlays(const Common::Rect &view) {
 	Common::Rect box = _overlays[0];
 	for (const Common::Rect &r : _overlays)
 		box.extend(r);
-	const int scale = 3;
+	// Screens with an information panel under the windows leave room for it
+	const bool infoBelow = _hudSpellCaster != nullptr;
+	const int availH = view.height() - (infoBelow ? 216 : 0);
+	int scale = 3;
+	while (scale > 1 && (box.width() * scale > view.width() - 16 || box.height() * scale > availH))
+		--scale;
+	_ovlScale = scale;
 	int ox = view.left + view.width() / 2 - (box.left + box.right) * scale / 2;
-	int oy = view.top + view.height() / 2 - (box.top + box.bottom) * scale / 2;
+	int oy = infoBelow ? view.top + 8 - box.top * scale : view.top + view.height() / 2 - (box.top + box.bottom) * scale / 2;
 	ox = CLIP(ox, 4, HI_WIDTH - 4 - box.right * scale);
-	oy = CLIP(oy, 4, HI_HEIGHT - 4 - box.bottom * scale);
+	oy = CLIP(oy, 4 - box.top * scale, HI_HEIGHT - 4 - box.bottom * scale);
 	_ovlOrigin = Common::Point(ox, oy);
 
 	for (const Common::Rect &r : _overlays) {
@@ -614,10 +620,11 @@ Common::Point Screen::hudMouseToGame(const Common::Point &pt) const {
 	}
 	for (int i = (int)_overlays.size() - 1; i >= 0; --i) {
 		const Common::Rect &r = _overlays[i];
-		const Common::Rect dest(_ovlOrigin.x + r.left * 3, _ovlOrigin.y + r.top * 3,
-			_ovlOrigin.x + r.right * 3, _ovlOrigin.y + r.bottom * 3);
+		const int sc = _ovlScale;
+		const Common::Rect dest(_ovlOrigin.x + r.left * sc, _ovlOrigin.y + r.top * sc,
+			_ovlOrigin.x + r.right * sc, _ovlOrigin.y + r.bottom * sc);
 		if (dest.contains(pt))
-			return Common::Point((pt.x - _ovlOrigin.x) / 3, (pt.y - _ovlOrigin.y) / 3);
+			return Common::Point((pt.x - _ovlOrigin.x) / sc, (pt.y - _ovlOrigin.y) / sc);
 	}
 
 	const Common::Rect view = hiRect("view");
@@ -1029,8 +1036,11 @@ void Screen::renderHud() {
 		hudTeleport(view);
 	else if (_hudCharacter && _hudCharSheet)
 		hudCharSheet(view);
-	else
+	else {
 		hudOverlays(view);
+		if (_hudSpellCaster)
+			hudSpellInfo(view);
+	}
 
 	// Compass
 	if (const HiImage *pill = _art.image("ui/compass.png")) {
@@ -1115,6 +1125,81 @@ void Screen::hudBigMap(const Common::Rect &view) {
 		}
 	}
 	applyArt(*this, src, left, top, scale);
+}
+
+void Screen::hudSpellInfo(const Common::Rect &view) {
+	const Character &c = *_hudSpellCaster;
+	Spells &spells = *_vm->_spells;
+	const int level = c.getCurrentLevel();
+	const HiFont *fHead = hf("b13"), *fText = hf("r13"), *fSmall = hf("r11");
+	const Common::Rect P(view.left + 12, view.bottom - 204, view.right - 12, view.bottom - 8);
+	hudPanel(P);
+
+	// Attack and healing spells with their damage
+	int x = P.left + 24, y = P.top + 14;
+	HiRes::drawText(_out, fHead, x, y, Common::String::format("Damage and healing (level %d)", level), HEAD_R, HEAD_G, HEAD_B, false);
+	y += 28;
+	Common::Array<int> attack;
+	for (uint i = 0; i < _hudSpellIds.size(); ++i) {
+		int lo, hi;
+		bool healing;
+		if (spells.getSpellPowerRange(c, _hudSpellIds[i], lo, hi, healing))
+			attack.push_back(i);
+	}
+	const int rows = MAX((P.bottom - 20 - y) / 20, 1), colW = 250;
+	for (uint n = 0; n < attack.size() && (int)n < rows * 2; ++n) {
+		const int i = attack[n];
+		const bool sel = i == _hudSpellSelected;
+		const int cx = x + (n / rows) * (colW + 20), cy = y + (n % rows) * 20;
+		const Common::String dmg = spellDamageText(c, _hudSpellIds[i]);
+		const int dw = HiRes::textWidth(fText, dmg);
+		if (sel)
+			HiRes::fillRect(_out, Common::Rect(cx - 6, cy - 3, cx + colW, cy + 17), 255, 245, 200, 120);
+		HiRes::drawText(_out, fText, cx, cy, HiRes::fitText(fText, spells._spellNames[_hudSpellIds[i]], colW - dw - 14),
+			sel ? HEAD_R : INK_R, sel ? HEAD_G : INK_G, sel ? HEAD_B : INK_B, false);
+		HiRes::drawTextRight(_out, fText, cx + colW - 6, cy, dmg, OK_R, OK_G, OK_B, false);
+	}
+	if (attack.empty())
+		HiRes::drawText(_out, fText, x, y, "None", 110, 84, 56, false);
+
+	// Details of the selected spell
+	x = P.left + 24 + 2 * (colW + 20) + 10;
+	y = P.top + 14;
+	HiRes::drawText(_out, fHead, x, y, "Spell details", HEAD_R, HEAD_G, HEAD_B, false);
+	y += 28;
+	if (_hudSpellSelected < 0 || _hudSpellSelected >= (int)_hudSpellIds.size()) {
+		HiRes::drawText(_out, fText, x, y, "Select a spell", 110, 84, 56, false);
+		return;
+	}
+	const int tw = P.right - 24 - x;
+	const int spellId = _hudSpellIds[_hudSpellSelected];
+	HiRes::drawText(_out, fHead, x, y, HiRes::fitText(fHead, spells._spellNames[spellId], tw), INK_R, INK_G, INK_B, false);
+	y += 24;
+	HiRes::drawText(_out, fText, x, y, Common::String::format("SP cost %d", spells.calcSpellPoints(spellId, level)), INK_R, INK_G, INK_B, false);
+	y += 20;
+	Common::String type, range;
+	int elem;
+	if (!spellDetails(spellId, type, elem, range)) {
+		HiRes::drawText(_out, fText, x, y, "Utility spell", OK_R, OK_G, OK_B, false);
+		return;
+	}
+	if (elem >= 0) {
+		hudElement(x, y, elem);
+		HiRes::drawText(_out, fText, x + 22, y, type, INK_R, INK_G, INK_B, false);
+	} else {
+		HiRes::drawText(_out, fText, x, y, type, INK_R, INK_G, INK_B, false);
+	}
+	y += 20;
+	HiRes::drawText(_out, fText, x, y, range, INK_R, INK_G, INK_B, false);
+	y += 20;
+	int lo, hi;
+	bool healing;
+	if (spells.getSpellPowerRange(c, spellId, lo, hi, healing)) {
+		HiRes::drawText(_out, fText, x, y, Common::String::format("%s %s", healing ? "Heals" : "Damage", spellDamageText(c, spellId).c_str()),
+			HEAD_R, HEAD_G, HEAD_B, false);
+		y += 20;
+		HiRes::drawText(_out, fSmall, x, y, Common::String::format("Bonus +%d percent", spells.getSpellPowerBonus(c)), 110, 84, 56, false);
+	}
 }
 
 void Screen::hudJournal(const Common::Rect &view) {

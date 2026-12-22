@@ -238,6 +238,7 @@ private:
 	bool _mouseDown, _hiLastDown;
 	uint32 _flashUntil[40];
 	Common::Point _ovlOrigin;
+	int _ovlScale = 3;
 	int _monsterScale;
 	Common::Array<HiMonsterDraw> _monsterDraws, _prevMonsterDraws;
 	Common::HashMap<uint32, HiMonsterAnim> _anims;
@@ -270,6 +271,9 @@ private:
 	void hudCharSheet(const Common::Rect &view);
 	void hudJournal(const Common::Rect &view);
 	void hudBigMap(const Common::Rect &view);
+	void hudSpellInfo(const Common::Rect &view);
+	Common::String spellDamageText(const Character &c, int spellId) const;
+	bool spellDetails(int spellId, Common::String &type, int &elem, Common::String &range) const;
 	void hudTeleport(const Common::Rect &view);
 	void hudPanel(const Common::Rect &panel);
 	void hudParty();

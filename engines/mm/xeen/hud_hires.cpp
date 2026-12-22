@@ -176,7 +176,7 @@ Common::Rect Screen::hiRect(const char *name) const {
 }
 
 bool Screen::legacyOverlayActive() const {
-	return _hudJournalActive || _hudTeleportActive || _boostActive || _hudSpellCaster || _hudItemCharacter
+	return _boostActive || _hudSpellCaster || _hudItemCharacter
 		|| (_hudCharacter && !(_hudCharSheet && _hiHudOk)) || _hudMapActive;
 }
 
@@ -1021,7 +1021,11 @@ void Screen::renderHud() {
 	hudView(view);
 	hudMonsters(view, now);
 	_hiZones.clear();
-	if (_hudCharacter && _hudCharSheet)
+	if (_hudJournalActive)
+		hudJournal(view);
+	else if (_hudTeleportActive)
+		hudTeleport(view);
+	else if (_hudCharacter && _hudCharSheet)
 		hudCharSheet(view);
 	else
 		hudOverlays(view);
@@ -1045,6 +1049,7 @@ void Screen::renderHud() {
 
 /*------------------------------------------------------------------------*/
 
+
 namespace {
 const int INK_R = 58, INK_G = 34, INK_B = 16;
 const int HEAD_R = 120, HEAD_G = 52, HEAD_B = 28;
@@ -1053,13 +1058,7 @@ const int BAD_R = 168, BAD_G = 34, BAD_B = 30;
 const int BLUE_R = 40, BLUE_G = 70, BLUE_B = 170;
 }
 
-void Screen::hudCharSheet(const Common::Rect &view) {
-	const Character &c = *_hudCharacter;
-	Party &party = *_vm->_party;
-	const HiFont *fTitle = hf("b18"), *fHead = hf("b13"), *fText = hf("r13"), *fSmall = hf("r11");
-	const Common::Rect P(view.left + 12, view.top + 8, view.right - 12, view.bottom - 8);
-
-	// Parchment
+void Screen::hudPanel(const Common::Rect &P) {
 	HiRes::fillRect(_out, Common::Rect(P.left + 6, P.top + 8, P.right + 6, P.bottom + 8), 0, 0, 0, 110);
 	for (int y = 0; y < P.height(); ++y) {
 		const int t = y * 40 / P.height();
@@ -1067,6 +1066,136 @@ void Screen::hudCharSheet(const Common::Rect &view) {
 	}
 	HiRes::frameRect(_out, P, 96, 64, 28, 255, 3);
 	HiRes::frameRect(_out, Common::Rect(P.left + 5, P.top + 5, P.right - 5, P.bottom - 5), 200, 150, 60, 255, 1);
+}
+
+static void hiWrap(const HiFont *f, const Common::String &text, int width, Common::StringArray &lines) {
+	Common::String line, word;
+	auto flush = [&]() {
+		if (line.empty()) { line = word; }
+		else if (HiRes::textWidth(f, line + " " + word) <= width) { line += " " + word; }
+		else { lines.push_back(line); line = word; }
+		word.clear();
+	};
+	for (uint i = 0; i <= text.size(); ++i) {
+		const char ch = i < text.size() ? text[i] : ' ';
+		if (ch == ' ' || ch == '\n' || ch == '\r') {
+			if (!word.empty())
+				flush();
+			if (ch == '\n') { lines.push_back(line); line.clear(); }
+		} else {
+			word += ch;
+		}
+	}
+	if (!line.empty())
+		lines.push_back(line);
+}
+
+void Screen::hudJournal(const Common::Rect &view) {
+	Party &party = *_vm->_party;
+	const HiFont *fTitle = hf("b18"), *fHead = hf("b13"), *fText = hf("r13"), *fSmall = hf("r11");
+	const Common::Rect P(view.left + 12, view.top + 8, view.right - 12, view.bottom - 8);
+	hudPanel(P);
+
+	const int count = (int)party._journal.size();
+	const int sel = CLIP(_hudJournalSel, 0, MAX(count - 1, 0));
+	const int lx = P.left + 28, listW = 280, tx = lx + listW + 28, tw = P.right - 28 - tx;
+	HiRes::drawText(_out, fTitle, lx, P.top + 16, "Journal", INK_R, INK_G, INK_B, false);
+	HiRes::drawText(_out, fHead, lx + 110, P.top + 22, _hudJournalTab ? "Quest items" : "Clues", HEAD_R, HEAD_G, HEAD_B, false);
+	const int listTop = P.top + 64, rowH = 24, rows = (P.bottom - 50 - listTop) / rowH;
+
+	if (_hudJournalTab == 0) {
+		if (!count)
+			HiRes::drawText(_out, fText, lx, listTop, "Nothing read yet", 110, 84, 56, false);
+		const int top = CLIP(sel - rows / 2, 0, MAX(count - rows, 0));
+		for (int i = top, y = listTop; i < count && i < top + rows; ++i, y += rowH) {
+			const JournalEntry &e = party._journal[i];
+			const Common::String label = e._title.empty() ? e._text : e._title;
+			if (i == sel)
+				HiRes::fillRect(_out, Common::Rect(lx - 8, y - 3, lx + listW, y + rowH - 5), 255, 245, 200, 120);
+			HiRes::drawText(_out, i == sel ? fHead : fText, lx, y, HiRes::fitText(fText, label, listW - 8),
+				i == sel ? HEAD_R : INK_R, i == sel ? HEAD_G : INK_G, i == sel ? HEAD_B : INK_B, false);
+		}
+		if (count) {
+			const JournalEntry &e = party._journal[sel];
+			int ty = listTop;
+			HiRes::drawText(_out, fHead, tx, ty, HiRes::fitText(fHead, e._title.empty() ? Common::String("Message") : e._title, tw),
+				HEAD_R, HEAD_G, HEAD_B, false);
+			ty += 24;
+			HiRes::drawText(_out, fSmall, tx, ty, HiRes::fitText(fSmall, e._place.empty() ? Common::String::format("Map %d", e._mazeId) : e._place, tw),
+				110, 84, 56, false);
+			ty += 28;
+			Common::StringArray lines;
+			hiWrap(fText, e._text, tw, lines);
+			for (uint i = 0; i < lines.size() && ty < P.bottom - 56; ++i, ty += 20)
+				HiRes::drawText(_out, fText, tx, ty, lines[i], INK_R, INK_G, INK_B, false);
+			HiRes::drawTextRight(_out, fSmall, P.right - 28, P.bottom - 34, Common::String::format("%d of %d", sel + 1, count), INK_R, INK_G, INK_B, false);
+		}
+		HiRes::drawText(_out, fSmall, lx, P.bottom - 34, "Up/Down: choose    Tab: quest items    Esc: close", 110, 84, 56, false);
+	} else {
+		const char **names = (_vm->getGameID() == GType_Swords) ? Res.QUEST_ITEM_NAMES_SWORDS : Res.QUEST_ITEM_NAMES;
+		const int total = (_vm->getGameID() == GType_Swords) ? TOTAL_QUEST_ITEMS_SWORDS : TOTAL_QUEST_ITEMS;
+		const int colW = (P.width() - 56) / 3;
+		int n = 0;
+		for (int i = 0; i < total; ++i) {
+			if (!party._questItems[i])
+				continue;
+			const int col = n / rows, row = n % rows;
+			if (col < 3)
+				HiRes::drawText(_out, fText, lx + col * colW, listTop + row * rowH, HiRes::fitText(fText, names[i], colW - 12), INK_R, INK_G, INK_B, false);
+			++n;
+		}
+		if (!n)
+			HiRes::drawText(_out, fText, lx, listTop, "None", 110, 84, 56, false);
+		HiRes::drawText(_out, fSmall, lx, P.bottom - 34, "Tab: clues    Esc: close", 110, 84, 56, false);
+	}
+}
+
+void Screen::hudTeleport(const Common::Rect &view) {
+	Party &party = *_vm->_party;
+	const HiFont *fTitle = hf("b18"), *fHead = hf("b13"), *fText = hf("r13"), *fSmall = hf("r11");
+	const Common::Rect P(view.left + 12, view.top + 8, view.right - 12, view.bottom - 8);
+	hudPanel(P);
+
+	const int count = (int)party._visitedPlaces.size();
+	const int sel = CLIP(_hudTeleportSel, 0, MAX(count - 1, 0));
+	const int lx = P.left + 28, listW = 400, tx = lx + listW + 28, tw = P.right - 28 - tx;
+	HiRes::drawText(_out, fTitle, lx, P.top + 16, "Visited places", INK_R, INK_G, INK_B, false);
+	const int listTop = P.top + 64, rowH = 24, rows = (P.bottom - 50 - listTop) / rowH;
+	const int top = CLIP(sel - rows / 2, 0, MAX(count - rows, 0));
+	for (int i = top, y = listTop; i < count && i < top + rows; ++i, y += rowH) {
+		const VisitedPlace &p = party._visitedPlaces[i];
+		const Common::String name = p._name.empty() ? Common::String::format("Map %d", p._mazeId) : p._name;
+		if (i == sel)
+			HiRes::fillRect(_out, Common::Rect(lx - 8, y - 3, lx + listW, y + rowH - 5), 255, 245, 200, 120);
+		HiRes::drawText(_out, i == sel ? fHead : fText, lx, y, HiRes::fitText(fText, name, listW - 8),
+			i == sel ? HEAD_R : INK_R, i == sel ? HEAD_G : INK_G, i == sel ? HEAD_B : INK_B, false);
+	}
+	int ty = listTop;
+	if (count) {
+		const VisitedPlace &p = party._visitedPlaces[sel];
+		const Common::String name = p._name.empty() ? Common::String::format("Map %d", p._mazeId) : p._name;
+		Common::StringArray lines;
+		hiWrap(fHead, name, tw, lines);
+		for (uint i = 0; i < lines.size(); ++i, ty += 22)
+			HiRes::drawText(_out, fHead, tx, ty, lines[i], HEAD_R, HEAD_G, HEAD_B, false);
+		ty += 8;
+		HiRes::drawText(_out, fText, tx, ty, p._ccNum ? "Darkside" : "Clouds", INK_R, INK_G, INK_B, false); ty += 22;
+		HiRes::drawText(_out, fText, tx, ty, Common::String::format("Map %d", p._mazeId), INK_R, INK_G, INK_B, false); ty += 22;
+		HiRes::drawText(_out, fText, tx, ty, Common::String::format("Entrance %d, %d", p._pos.x, p._pos.y), INK_R, INK_G, INK_B, false);
+		ty += 36;
+	}
+	static const char *const HINTS[4] = { "Up/Down: choose", "PgUp/PgDn: jump", "Enter: travel", "Esc or T: cancel" };
+	for (int i = 0; i < 4; ++i, ty += 18)
+		HiRes::drawText(_out, fSmall, tx, ty, HINTS[i], 110, 84, 56, false);
+}
+
+void Screen::hudCharSheet(const Common::Rect &view) {
+	const Character &c = *_hudCharacter;
+	Party &party = *_vm->_party;
+	const HiFont *fTitle = hf("b18"), *fHead = hf("b13"), *fText = hf("r13"), *fSmall = hf("r11");
+	const Common::Rect P(view.left + 12, view.top + 8, view.right - 12, view.bottom - 8);
+
+	hudPanel(P);
 
 	auto zone = [&](const Common::Rect &r, int cell, int tx, int ty) {
 		HudZone z;

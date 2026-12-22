@@ -261,10 +261,17 @@ private:
 	int _ovlScale = 3;
 	// Repainting of a dialog's background while it is drawn
 	bool _skinOn = false;
+	bool _btnDraw = false;
+	int _hiBtnHot = -1;
+	bool _hiBtnDown = false;
+	Common::Array<Common::Rect> _hiBtns;	// icon buttons of the open dialogs, game pixels
 	bool _skinBg[256];
 	uint32 _skinMain = 0;
 	Common::Rect _skinRect;
-	uint32 skinColor(byte idx, int gy) const;
+	uint32 skinColor(byte idx, int gx, int gy) const;
+public:
+	void buttonDraw(bool on) { _btnDraw = on; }
+private:
 	int _monsterScale;
 	Common::Array<HiMonsterDraw> _monsterDraws, _prevMonsterDraws;
 	Common::HashMap<uint32, HiMonsterAnim> _anims;

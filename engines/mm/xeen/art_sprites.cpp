@@ -94,6 +94,15 @@ bool Screen::artBegin(const Shared::Xeen::SpriteResource *res, const Shared::Xee
 		return false;
 	const int ox = (int)(off % pitch), oy = (int)(off / pitch);
 
+	if (_btnDraw && !(flags & Shared::Xeen::SPRFLAG_RESIZE)) {
+		const Common::Point bfs = res->getFrameSize(frame);
+		const Common::Rect br(pos.x + ox, pos.y + oy, pos.x + ox + bfs.x, pos.y + oy + bfs.y);
+		bool have = false;
+		for (uint i = 0; i < _hiBtns.size(); ++i)
+			have = have || _hiBtns[i] == br;
+		if (!have && _hiBtns.size() < 64)
+			_hiBtns.push_back(br);
+	}
 	const Common::String name = lowerName(res->filename().baseName());
 	Common::Point aoff;
 	const HiImage *img = artFrame(name, frame, aoff);
@@ -328,7 +337,7 @@ void Screen::applyText(const Graphics::ManagedSurface &base, const Common::Rect 
 					if (!game.contains(Common::Point(gx, gy)))
 						continue;
 					const byte idx = isCore[y * 8 + x] ? c._bg[y * 8 + x] : *(const byte *)base.getBasePtr(gx, gy);
-					const uint32 col = skinColor(idx, gy);
+					const uint32 col = skinColor(idx, gx, gy);
 					for (int sy = 0; sy < scale; ++sy) {
 						uint32 *d = (uint32 *)_out.getBasePtr(ox + (gx - game.left) * scale, oy + (gy - game.top) * scale + sy);
 						for (int sx = 0; sx < scale; ++sx)

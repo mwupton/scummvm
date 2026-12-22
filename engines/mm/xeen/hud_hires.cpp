@@ -665,13 +665,24 @@ void Screen::hudOverlays(const Common::Rect &view) {
 			const int mr = (_skinMain >> 16) & 0xFF, mg = (_skinMain >> 8) & 0xFF, mb = _skinMain & 0xFF;
 			_skinBg[i] = hist[i] > r.width() * r.height() / 50 && ABS(cr - mr) + ABS(cg - mg) + ABS(cb - mb) < 150 && cr > 100;
 		}
+		_hiBtnHot = -1;
+		_hiBtnDown = false;
+		{
+			const Common::Point mp = g_system->getEventManager()->getMousePos();
+			const Common::Point mg((mp.x - dest.left) / scale + r.left, (mp.y - dest.top) / scale + r.top);
+			_hiBtnDown = (g_system->getEventManager()->getButtonState() & 1) != 0;
+			if (dest.contains(mp))
+				for (uint i = 0; i < _hiBtns.size(); ++i)
+					if (_hiBtns[i].contains(mg))
+						_hiBtnHot = i;
+		}
 		_skinOn = true;
 		for (int y = 0; y < r.height(); ++y) {
 			const byte *s = (const byte *)getBasePtr(r.left, r.top + y);
 			for (int sy = 0; sy < scale; ++sy) {
 				uint32 *d = (uint32 *)_out.getBasePtr(dest.left, dest.top + y * scale + sy);
 				for (int x = 0; x < r.width(); ++x) {
-					const uint32 c = skinColor(s[x], r.top + y);
+					const uint32 c = skinColor(s[x], r.left + x, r.top + y);
 					for (int sx = 0; sx < scale; ++sx)
 						d[x * scale + sx] = c;
 				}
@@ -679,14 +690,33 @@ void Screen::hudOverlays(const Common::Rect &view) {
 		}
 		applyArt(*this, r, dest.left, dest.top, scale);
 		_skinOn = false;
+		for (uint i = 0; i < _hiBtns.size(); ++i) {
+			if (r.findIntersectingRect(_hiBtns[i]).isEmpty())
+				continue;
+			const Common::Rect &b = _hiBtns[i];
+			const Common::Rect bd(ox + (b.left - 2) * scale, oy + (b.top - 2) * scale, ox + (b.right + 2) * scale, oy + (b.bottom + 2) * scale);
+			const bool hot = _hiBtnHot == (int)i;
+			HiRes::frameRect(_out, bd, hot ? 255 : GOLD_R, hot ? 236 : GOLD_G, hot ? 170 : GOLD_B, 255, hot ? 3 : 2);
+		}
 		HiRes::frameRect(_out, dest.findIntersectingRect(Common::Rect(0, 0, HI_WIDTH, HI_HEIGHT)), GOLD_R, GOLD_G, GOLD_B, 255, 2);
 	}
 }
 
-uint32 Screen::skinColor(byte idx, int gy) const {
+uint32 Screen::skinColor(byte idx, int gx, int gy) const {
 	const uint32 c = _palArgb[idx];
 	if (!_skinOn || !_skinBg[idx])
 		return c;
+	// Inside a button: a dark steel plate
+	for (uint i = 0; i < _hiBtns.size(); ++i) {
+		const Common::Rect &b = _hiBtns[i];
+		if (gx >= b.left - 2 && gx < b.right + 2 && gy >= b.top - 2 && gy < b.bottom + 2) {
+			const int t = (gy - b.top + 2) * 30 / (b.height() + 4);
+			int base = 62 - t;
+			if (_hiBtnHot == (int)i)
+				base += _hiBtnDown ? -14 : 22;
+			return 0xFF000000 | (CLIP(base - 14, 0, 255) << 16) | (CLIP(base - 8, 0, 255) << 8) | CLIP(base + 6, 0, 255);
+		}
+	}
 	const int t = (gy - _skinRect.top) * 40 / MAX<int>(1, _skinRect.height());
 	const int dr = (int)((c >> 16) & 0xFF) - (int)((_skinMain >> 16) & 0xFF);
 	const int dg = (int)((c >> 8) & 0xFF) - (int)((_skinMain >> 8) & 0xFF);

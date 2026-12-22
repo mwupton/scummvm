@@ -180,6 +180,8 @@ bool Screen::layoutWanted(bool &fullScreen) {
 			fullScreen = true;
 		_overlays.push_back(b);
 	}
+	if (_overlays.empty())
+		_hiBtns.clear();
 	return !fullScreen;
 }
 

@@ -35,6 +35,7 @@ WorldOfXeenEngine::WorldOfXeenEngine(OSystem *syst, const MightAndMagicGameDescr
 }
 
 void WorldOfXeenEngine::death() {
+	ClassicDisplay classic(_screen);
 	Window &w = (*_windows)[0];
 	_sound->stopAllAudio();
 	SpriteResource fireSprites[4] = {

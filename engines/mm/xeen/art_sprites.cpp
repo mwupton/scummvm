@@ -429,6 +429,14 @@ void Screen::applyText(const Graphics::ManagedSurface &base, const Common::Rect 
 					if (!game.contains(Common::Point(gx, gy)))
 						continue;
 					const byte idx = isCore[y * 8 + x] ? c._bg[y * 8 + x] : *(const byte *)base.getBasePtr(gx, gy);
+					if (_skinPanel) {
+						// Text on a button picture: the picture is already there
+						bool onArt = false;
+						for (uint q = 0; q < _artDraws.size() && !onArt; ++q)
+							onArt = _artDraws[q]->_btn && _artDraws[q]->_foot.contains(gx, gy);
+						if (onArt)
+							continue;
+					}
 					if (_skinPanel && _skinBg[idx] && !inButtonPlate(gx, gy)) {
 						// The parchment shows here: put it back
 						if (const HiImage *parch = _art.image("ui/window_parchment.png")) {
@@ -575,7 +583,7 @@ void Screen::applyArt(const Graphics::ManagedSurface &base, const Common::Rect &
 		}
 		// Inside a dialog the parchment can share colours with a picture that is gone: a picture
 		// that is only partly there is not shown
-		if (_skinOn && bad * 40 > d->_core.size()) {
+		if (_skinOn && !d->_btn && bad * 40 > d->_core.size()) {
 			valid[i] = 0;
 			continue;
 		}

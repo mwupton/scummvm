@@ -734,19 +734,29 @@ void Screen::hudOverlays(const Common::Rect &view) {
 	oy = CLIP(oy, 4 - box.top * scale, HI_HEIGHT - 4 - box.bottom * scale);
 	_ovlOrigin = Common::Point(ox, oy);
 
-	for (const Common::Rect &r : _overlays) {
-		const Common::Rect dest(ox + r.left * scale, oy + r.top * scale, ox + r.right * scale, oy + r.bottom * scale);
-		const HiImage *parch = _art.image("ui/window_parchment.png");
-		if (parch) {
+	// All the panels first, so that a window beside another never covers its buttons
+	if (const HiImage *parch0 = _art.image("ui/window_parchment.png")) {
+		for (const Common::Rect &r : _overlays) {
+			const Common::Rect dest(ox + r.left * scale, oy + r.top * scale, ox + r.right * scale, oy + r.bottom * scale);
 			const Common::Rect panel(dest.left - 24, dest.top - 24, dest.right + 24, dest.bottom + 24);
 			const int m = MIN(56, MIN(panel.width(), panel.height()) / 2);
 			for (int k = 0; k < 4; ++k) {
 				const Common::Rect sh(panel.left + 3 + (k & 1) * 6, panel.top + 3 + (k >> 1) * 6, panel.right + 3 + (k & 1) * 6, panel.bottom + 3 + (k >> 1) * 6);
-				drawNineSlice(_out, *parch, sh, m, 29 * 256 / 100, nullptr);
+				drawNineSlice(_out, *parch0, sh, m, 29 * 256 / 100, nullptr);
 			}
-			drawNineSlice(_out, *parch, panel, m, 0, nullptr);
-			_panelRect = panel;
-			_panelM = m;
+		}
+		for (const Common::Rect &r : _overlays) {
+			const Common::Rect dest(ox + r.left * scale, oy + r.top * scale, ox + r.right * scale, oy + r.bottom * scale);
+			const Common::Rect panel(dest.left - 24, dest.top - 24, dest.right + 24, dest.bottom + 24);
+			drawNineSlice(_out, *parch0, panel, MIN(56, MIN(panel.width(), panel.height()) / 2), 0, nullptr);
+		}
+	}
+	for (const Common::Rect &r : _overlays) {
+		const Common::Rect dest(ox + r.left * scale, oy + r.top * scale, ox + r.right * scale, oy + r.bottom * scale);
+		const HiImage *parch = _art.image("ui/window_parchment.png");
+		if (parch) {
+			_panelRect = Common::Rect(dest.left - 24, dest.top - 24, dest.right + 24, dest.bottom + 24);
+			_panelM = MIN(56, MIN(_panelRect.width(), _panelRect.height()) / 2);
 		} else {
 			HiRes::fillRect(_out, Common::Rect(dest.left + 6, dest.top + 8, dest.right + 6, dest.bottom + 8), 0, 0, 0, 120);
 		}

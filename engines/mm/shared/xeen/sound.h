@@ -32,8 +32,18 @@ namespace MM {
 namespace Shared {
 namespace Xeen {
 
+/**
+ * Hooks of the Xeen engine for replacement music and sound effects from the art pack.
+ * Each returns a new stream, or nullptr to use the original sound
+ */
+extern Audio::AudioStream *(*g_songStreamHook)(const Common::Path &name, int side);
+extern Audio::AudioStream *(*g_sfxStreamHook)(uint effectOffset, int side);
+extern Audio::AudioStream *(*g_vocStreamHook)(const Common::Path &name, int side);
+
 class Sound {
 private:
+	Audio::SoundHandle _hiMusic, _hiFx;
+	void stopHiMusic();
 	SoundDriver *_SoundDriver;
 	const byte *_effectsData;
 	Common::Array<uint16> _effectsOffsets;
@@ -89,6 +99,7 @@ public:
 	 */
 	void stopSong() {
 		_currentMusic.clear();
+		stopHiMusic();
 		songCommand(STOP_SONG);
 	}
 

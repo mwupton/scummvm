@@ -348,6 +348,7 @@ MODULE_OBJS += \
 	xeen/hires.o \
 	xeen/hud_hires.o \
 	xeen/art_sprites.o \
+	xeen/hi_audio.o \
 	xeen/screen.o \
 	xeen/scripts.o \
 	xeen/spells.o \

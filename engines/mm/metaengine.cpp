@@ -112,6 +112,17 @@ static const ADExtraGuiOptionsMap optionsList[] = {
 			0
 		}
 	},
+	{
+		GAMEOPTION_NEW_AUDIO,
+		{
+			_s("Use the new music and sound effects"),
+			_s("Play the new recorded music and sound effects from the art pack (redraw/pack/music and sfx) instead of the original ones. Only used together with the redrawn art."),
+			"xeen_new_audio",
+			true,
+			0,
+			0
+		}
+	},
 	AD_EXTRA_GUI_OPTIONS_TERMINATOR
 };
 

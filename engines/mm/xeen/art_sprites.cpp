@@ -152,6 +152,13 @@ bool Screen::artBegin(const Shared::Xeen::SpriteResource *res, const Shared::Xee
 		delete d;
 		return false;
 	}
+	d->_artFoot = foot;
+	if (fac != 16) {
+		// The original sprite is scaled around its own origin: look wider, shrink when it is drawn
+		foot.extend(Common::Rect(px - fs.x, py - fs.y, px + fs.x * 2, py + fs.y * 2));
+		foot.clip(clip);
+		d->_wide = true;
+	}
 	d->_foot = foot;
 
 	const int fw = foot.width();
@@ -169,6 +176,25 @@ void Screen::artEnd() {
 	if (!d)
 		return;
 
+	if (d->_wide) {
+		const Common::Rect wf = d->_foot;
+		const int wfw = wf.width();
+		Common::Rect nf = d->_artFoot;
+		for (int y = 0; y < wf.height(); ++y) {
+			const byte *s = (const byte *)getBasePtr(wf.left, wf.top + y);
+			for (int x = 0; x < wfw; ++x)
+				if (s[x] != d->_bg[y * wfw + x])
+					nf.extend(Common::Rect(wf.left + x, wf.top + y, wf.left + x + 1, wf.top + y + 1));
+		}
+		Common::Array<byte> nb;
+		const int nw = nf.width();
+		nb.resize(nw * nf.height());
+		for (int y = 0; y < nf.height(); ++y)
+			memcpy(&nb[y * nw], &d->_bg[(nf.top - wf.top + y) * wfw + (nf.left - wf.left)], nw);
+		d->_bg = nb;
+		d->_foot = nf;
+		d->_wide = false;
+	}
 	const Common::Rect &foot = d->_foot;
 	const int fw = foot.width();
 	for (int y = 0; y < foot.height(); ++y) {

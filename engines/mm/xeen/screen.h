@@ -126,7 +126,9 @@ struct HiArtDraw {
 	Common::Array<uint16> _core;	// pixels that the original sprite changed
 	Common::Array<byte> _coreVal;
 	Common::Array<byte> _bg;	// what was under the footprint
-	HiArtDraw() : _img(nullptr), _ix(0), _iy(0), _flip(false), _fac16(16), _res(4) {}
+	bool _wide;					// footprint is a search area, shrunk when drawing ends
+	Common::Rect _artFoot;		// footprint of the picture itself
+	HiArtDraw() : _wide(false), _img(nullptr), _ix(0), _iy(0), _flip(false), _fac16(16), _res(4) {}
 };
 
 struct HiTextCell {

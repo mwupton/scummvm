@@ -262,16 +262,48 @@ Audio::AudioStream *vocHook(const Common::Path &path, int side) {
 	return wavStream(name);
 }
 
+
+struct VoiceClip {
+	Common::String _file;
+	uint _start, _len;	// in CD frames (75 per second)
+};
+Common::HashMap<Common::String, VoiceClip> *g_voiceMap = nullptr;	// "side:map:x:y:line"
+
+void loadVoiceMap() {
+	if (g_voiceMap)
+		return;
+	g_voiceMap = new Common::HashMap<Common::String, VoiceClip>();
+	Common::StringArray lines;
+	if (!g_vm->_screen->hiArt().readLines("voice/INDEX.txt", lines))
+		return;
+	for (uint i = 0; i < lines.size(); ++i) {
+		if (lines[i].empty() || lines[i][0] == '#')
+			continue;
+		// file side mapN x y lineN start end track
+		Common::StringTokenizer tok(lines[i], " ");
+		Common::String file = tok.nextToken(), side = tok.nextToken(), map = tok.nextToken(),
+			x = tok.nextToken(), y = tok.nextToken(), line = tok.nextToken(),
+			start = tok.nextToken(), end = tok.nextToken();
+		if (end.empty() || !map.hasPrefix("map") || !line.hasPrefix("line"))
+			continue;
+		const double s0 = atof(start.c_str()), s1 = atof(end.c_str());
+		if (s1 <= s0)
+			continue;
+		VoiceClip c;
+		c._file = file;
+		c._start = (uint)(s0 * 75 + 0.5);
+		c._len = (uint)((s1 - s0) * 75 + 0.5);
+		const Common::String key = Common::String::format("%d:%s:%s:%s:%s", side == "d" ? 1 : 0,
+			map.c_str() + 3, x.c_str(), y.c_str(), line.c_str() + 4);
+		if (!g_voiceMap->contains(key))
+			(*g_voiceMap)[key] = c;
+	}
+}
+
 Audio::SoundHandle g_voiceHandle;
 
-/**
- * Plays the slice of a dialogue recording (CD track xeenNN.ogg) for event opcode 60.
- * Times are CD frames (75 per second).
- */
-bool cdHook(int track, int start, int length) {
-	if (!audioWanted() || track < 1 || track > 60 || length <= 0)
-		return false;
-	Common::String name = Common::String::format("xeen%02d.ogg", track);
+/** Plays a slice (CD frames) of a recording file such as xeen04.ogg */
+bool playRecording(const Common::String &name, uint start, uint length) {
 	Common::File f;
 	if (!f.open(Common::Path("MUSIC").appendComponent(name)) && !f.open(Common::Path(name)))
 		return false;
@@ -319,10 +351,35 @@ bool cdHook(int track, int start, int length) {
 	return true;
 }
 
+/** Event opcode 60 (CD play) and, with length 0, "stop the voice" */
+bool cdHook(int track, int start, int length) {
+	if (track < 1 || length <= 0) {
+		if (g_system->getMixer()->isSoundHandleActive(g_voiceHandle))
+			g_system->getMixer()->stopHandle(g_voiceHandle);
+		return false;
+	}
+	if (!audioWanted() || track > 60)
+		return false;
+	return playRecording(Common::String::format("xeen%02d.ogg", track), start, length);
+}
+
+/** The recorded voice of a map event (conversations), from voice/INDEX.txt */
+void eventVoiceHook(int side, int mapId, int x, int y, int line) {
+	if (!audioWanted())
+		return;
+	loadVoiceMap();
+	const Common::String key = Common::String::format("%d:%d:%d:%d:%d", side, mapId, x, y, line);
+	if (!g_voiceMap->contains(key))
+		return;
+	const VoiceClip &c = (*g_voiceMap)[key];
+	playRecording(c._file, c._start, c._len);
+}
+
 } // End of anonymous namespace
 
 void installAudioHooks() {
 	Shared::Xeen::g_cdPlayHook = cdHook;
+	Shared::Xeen::g_eventVoiceHook = eventVoiceHook;
 	Shared::Xeen::g_songStreamHook = songHook;
 	Shared::Xeen::g_sfxStreamHook = sfxHook;
 	Shared::Xeen::g_vocStreamHook = vocHook;

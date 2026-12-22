@@ -41,6 +41,8 @@ extern Audio::AudioStream *(*g_sfxStreamHook)(uint effectOffset, int side);
 extern Audio::AudioStream *(*g_vocStreamHook)(const Common::Path &name, int side);
 /** Plays a slice of a CD track (in CD frames) from a recording file; returns false if none */
 extern bool (*g_cdPlayHook)(int track, int start, int length);
+/** Called as a map event runs: plays the recorded voice for that event line, if there is one */
+extern void (*g_eventVoiceHook)(int side, int mapId, int x, int y, int line);
 
 class Sound {
 private:

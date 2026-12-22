@@ -39,6 +39,7 @@ Audio::AudioStream *(*g_songStreamHook)(const Common::Path &name, int side) = nu
 Audio::AudioStream *(*g_sfxStreamHook)(uint effectOffset, int side) = nullptr;
 Audio::AudioStream *(*g_vocStreamHook)(const Common::Path &name, int side) = nullptr;
 bool (*g_cdPlayHook)(int track, int start, int length) = nullptr;
+void (*g_eventVoiceHook)(int side, int mapId, int x, int y, int line) = nullptr;
 
 void Sound::stopHiMusic() {
 	if (_mixer)

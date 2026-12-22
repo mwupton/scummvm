@@ -288,6 +288,8 @@ int Scripts::checkEvents() {
 	_vm->_mode = oldMode;
 	windows.closeAll();
 
+	if (Shared::Xeen::g_cdPlayHook)
+		Shared::Xeen::g_cdPlayHook(0, 0, 0);	// stop a recorded voice
 	if (g_vm->getIsCD() && g_system->getAudioCDManager()->isPlaying())
 		// Stop any playing voice
 		g_system->getAudioCDManager()->stop();
@@ -429,6 +431,8 @@ bool Scripts::doOpcode(MazeEvent &event) {
 		&Scripts::cmdCutsceneEndWorld, &Scripts::cmdFlipWorld, &Scripts::cmdPlayCD
 	};
 
+	if (Shared::Xeen::g_eventVoiceHook)
+		Shared::Xeen::g_eventVoiceHook(_vm->_files->_ccNum, _vm->_party->_mazeId, event._position.x, event._position.y, event._line);
 	_event = &event;
 
 	// Some opcodes use the first parameter as a message

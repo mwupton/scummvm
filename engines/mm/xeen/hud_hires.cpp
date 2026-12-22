@@ -177,7 +177,7 @@ Common::Rect Screen::hiRect(const char *name) const {
 
 bool Screen::legacyOverlayActive() const {
 	return _hudJournalActive || _hudTeleportActive || _boostActive || _hudSpellCaster || _hudItemCharacter
-		|| _hudCharacter || _hudMapActive;
+		|| (_hudCharacter && !(_hudCharSheet && _hiHudOk)) || _hudMapActive;
 }
 
 void Screen::setMouse(const Common::Point &pt, int button) {
@@ -606,6 +606,12 @@ void Screen::hudOverlays(const Common::Rect &view) {
 }
 
 Common::Point Screen::hudMouseToGame(const Common::Point &pt) const {
+	if (_hudCharacter && _hudCharSheet) {
+		for (const HudZone &z : _hiZones) {
+			if (z._rect.contains(pt))
+				return z._target;
+		}
+	}
 	for (int i = (int)_overlays.size() - 1; i >= 0; --i) {
 		const Common::Rect &r = _overlays[i];
 		const Common::Rect dest(_ovlOrigin.x + r.left * 3, _ovlOrigin.y + r.top * 3,
@@ -1014,7 +1020,11 @@ void Screen::renderHud() {
 	const Common::Rect view = hiRect("view");
 	hudView(view);
 	hudMonsters(view, now);
-	hudOverlays(view);
+	_hiZones.clear();
+	if (_hudCharacter && _hudCharSheet)
+		hudCharSheet(view);
+	else
+		hudOverlays(view);
 
 	// Compass
 	if (const HiImage *pill = _art.image("ui/compass.png")) {
@@ -1031,6 +1041,203 @@ void Screen::renderHud() {
 	hudInfo();
 	hudEffects();
 	hudButtons();
+}
+
+/*------------------------------------------------------------------------*/
+
+namespace {
+const int INK_R = 58, INK_G = 34, INK_B = 16;
+const int HEAD_R = 120, HEAD_G = 52, HEAD_B = 28;
+const int OK_R = 30, OK_G = 108, OK_B = 44;
+const int BAD_R = 168, BAD_G = 34, BAD_B = 30;
+const int BLUE_R = 40, BLUE_G = 70, BLUE_B = 170;
+}
+
+void Screen::hudCharSheet(const Common::Rect &view) {
+	const Character &c = *_hudCharacter;
+	Party &party = *_vm->_party;
+	const HiFont *fTitle = hf("b18"), *fHead = hf("b13"), *fText = hf("r13"), *fSmall = hf("r11");
+	const Common::Rect P(view.left + 12, view.top + 8, view.right - 12, view.bottom - 8);
+
+	// Parchment
+	HiRes::fillRect(_out, Common::Rect(P.left + 6, P.top + 8, P.right + 6, P.bottom + 8), 0, 0, 0, 110);
+	for (int y = 0; y < P.height(); ++y) {
+		const int t = y * 40 / P.height();
+		HiRes::fillRect(_out, Common::Rect(P.left, P.top + y, P.right, P.top + y + 1), 220 - t, 188 - t, 132 - t);
+	}
+	HiRes::frameRect(_out, P, 96, 64, 28, 255, 3);
+	HiRes::frameRect(_out, Common::Rect(P.left + 5, P.top + 5, P.right - 5, P.bottom - 5), 200, 150, 60, 255, 1);
+
+	auto zone = [&](const Common::Rect &r, int cell, int tx, int ty) {
+		HudZone z;
+		z._rect = r;
+		z._target = Common::Point(tx, ty);
+		_hiZones.push_back(z);
+		if (cell >= 0 && cell == _hudCharCursor)
+			HiRes::fillRect(_out, r, 255, 245, 200, 110);
+	};
+	static const int CELL_X[4] = { 22, 73, 124, 189 };
+	static const int CELL_Y[5] = { 34, 57, 80, 103, 126 };
+	auto cellZone = [&](const Common::Rect &r, int cell) { zone(r, cell, CELL_X[cell / 5], CELL_Y[cell % 5]); };
+	auto delta = [&](int x, int y, int v, bool right = true) {
+		const Common::String t = v ? Common::String::format("%+d", v) : Common::String("-");
+		if (right)
+			HiRes::drawTextRight(_out, fText, x, y, t, v > 0 ? OK_R : (v < 0 ? BAD_R : INK_R), v > 0 ? OK_G : (v < 0 ? BAD_G : INK_G),
+				v > 0 ? OK_B : (v < 0 ? BAD_B : INK_B), false);
+	};
+
+	// Name and level
+	const int lx = P.left + 28;
+	HiRes::drawText(_out, fTitle, lx, P.top + 16, c._name, INK_R, INK_G, INK_B, false);
+	HiRes::drawText(_out, fText, lx, P.top + 44, Common::String::format("%s %s %s", Res.SEX_NAMES[c._sex],
+		Res.RACE_NAMES[c._race], Res.CLASS_NAMES[c._class]), HEAD_R, HEAD_G, HEAD_B, false);
+	const bool canLevel = c.experienceToNextLevel() == 0;
+	HiRes::drawTextRight(_out, fHead, P.right - 28, P.top + 20, Common::String::format("Level %u", c.getCurrentLevel()),
+		canLevel ? BLUE_R : INK_R, canLevel ? BLUE_G : INK_G, canLevel ? BLUE_B : INK_B, false);
+
+	// Portrait: the original face, enlarged
+	int idx = 0;
+	for (uint i = 0; i < party._activeParty.size() && i < 6; ++i) {
+		if (&party._activeParty[i] == &c)
+			idx = i;
+	}
+	const Common::Rect face(lx, P.top + 78, lx + 136, P.top + 78 + 136);
+	HiRes::fillRect(_out, Common::Rect(face.left - 4, face.top - 4, face.right + 4, face.bottom + 4), 96, 64, 28);
+	for (int y = 0; y < 32; ++y) {
+		const byte *s = (const byte *)_comp.getBasePtr(FACE_X[idx], FACE_Y + y);
+		for (int sy = 0; sy < 4; ++sy) {
+			uint32 *d = (uint32 *)_out.getBasePtr(face.left + 4, face.top + 4 + y * 4 + sy);
+			for (int x = 0; x < 32; ++x) {
+				const uint32 col = _palArgb[s[x]];
+				d[x * 4] = d[x * 4 + 1] = d[x * 4 + 2] = d[x * 4 + 3] = col;
+			}
+		}
+	}
+
+	// Attributes
+	static const char *const ATTR_NAMES[7] = { "Might", "Intellect", "Personality", "Endurance", "Speed", "Accuracy", "Luck" };
+	const int ax = P.left + 190;
+	const int cBase = ax + 200, cItem = ax + 246, cTemp = ax + 292, cTot = ax + 338;
+	int y = P.top + 80;
+	HiRes::drawText(_out, fHead, ax, y, "Attribute", HEAD_R, HEAD_G, HEAD_B, false);
+	HiRes::drawTextRight(_out, fHead, cBase, y, "Base", HEAD_R, HEAD_G, HEAD_B, false);
+	HiRes::drawTextRight(_out, fHead, cItem, y, "Item", HEAD_R, HEAD_G, HEAD_B, false);
+	HiRes::drawTextRight(_out, fHead, cTemp, y, "Temp", HEAD_R, HEAD_G, HEAD_B, false);
+	HiRes::drawTextRight(_out, fHead, cTot, y, "Total", HEAD_R, HEAD_G, HEAD_B, false);
+	y += 28;
+	for (int i = 0; i < 7; ++i, y += 34) {
+		cellZone(Common::Rect(ax - 8, y - 6, cTot + 12, y + 28), i);
+		Attribute attr = (Attribute)i;
+		int base = c.getStat(attr, true), total = c.getStat(attr), item = c.itemScan(i);
+		base -= item;
+		const int temp = total - base - item;
+		HiRes::drawText(_out, fHead, ax, y + 2, ATTR_NAMES[i], INK_R, INK_G, INK_B, false);
+		HiRes::drawTextRight(_out, fText, cBase, y + 2, Common::String::format("%d", base), INK_R, INK_G, INK_B, false);
+		delta(cItem, y + 2, item);
+		delta(cTemp, y + 2, temp);
+		HiRes::drawTextRight(_out, fHead, cTot, y + 2, Common::String::format("%d", total), HEAD_R, HEAD_G, HEAD_B, false);
+		// A bar for the total, on a 0-60 scale
+		const int bw = 250;
+		HiRes::fillRect(_out, Common::Rect(ax, y + 22, ax + bw, y + 26), 70, 46, 22);
+		HiRes::fillRect(_out, Common::Rect(ax, y + 22, ax + CLIP(total, 0, 60) * bw / 60, y + 26), 190, 90 + i * 12, 40 + i * 18);
+	}
+
+	// Resistances
+	const int rx = P.left + 590;
+	const int rBase = rx + 88, rItem = rx + 126, rTemp = rx + 164, rTot = rx + 200;
+	y = P.top + 80;
+	HiRes::drawText(_out, fHead, rx, y, "Resist", HEAD_R, HEAD_G, HEAD_B, false);
+	HiRes::drawTextRight(_out, fSmall, rBase, y + 2, "Base", HEAD_R, HEAD_G, HEAD_B, false);
+	HiRes::drawTextRight(_out, fSmall, rItem, y + 2, "Item", HEAD_R, HEAD_G, HEAD_B, false);
+	HiRes::drawTextRight(_out, fSmall, rTemp, y + 2, "Temp", HEAD_R, HEAD_G, HEAD_B, false);
+	HiRes::drawTextRight(_out, fSmall, rTot, y + 2, "Tot", HEAD_R, HEAD_G, HEAD_B, false);
+	y += 28;
+	struct ResistRow { const char *name; const AttributePair *ap; int itemId; };
+	const ResistRow rrows[] = {
+		{ "Fire", &c._fireResistance, 11 }, { "Elec", &c._electricityResistance, 12 },
+		{ "Cold", &c._coldResistance, 13 }, { "Poison", &c._poisonResistance, 14 },
+		{ "Energy", &c._energyResistance, 15 }, { "Magic", &c._magicResistance, 16 }
+	};
+	for (int i = 0; i < 6; ++i, y += 24) {
+		const ResistRow &rr = rrows[i];
+		const int item = c.itemScan(rr.itemId), base = rr.ap->_permanent, temp = rr.ap->_temporary;
+		hudElement(rx, y, i);
+		HiRes::drawText(_out, fSmall, rx + 20, y + 2, rr.name, INK_R, INK_G, INK_B, false);
+		HiRes::drawTextRight(_out, fText, rBase, y, Common::String::format("%d", base), INK_R, INK_G, INK_B, false);
+		delta(rItem, y, item);
+		delta(rTemp, y, temp);
+		HiRes::drawTextRight(_out, fHead, rTot, y, Common::String::format("%d", base + item + temp), HEAD_R, HEAD_G, HEAD_B, false);
+	}
+	{
+		const int acBase = c.getArmorClass(true), acTot = c.getArmorClass(), acItem = c.itemScan(9);
+		const int acTemp = acTot - acBase;
+		y += 2;
+		cellZone(Common::Rect(rx - 6, y - 4, rTot + 10, y + 22), 9);
+		HiRes::drawText(_out, fSmall, rx + 20, y + 2, "Armor", INK_R, INK_G, INK_B, false);
+		HiRes::drawTextRight(_out, fText, rBase, y, Common::String::format("%d", acBase - acItem), INK_R, INK_G, INK_B, false);
+		delta(rItem, y, acItem);
+		delta(rTemp, y, acTemp);
+		HiRes::drawTextRight(_out, fHead, rTot, y, Common::String::format("%d", acTot), HEAD_R, HEAD_G, HEAD_B, false);
+		y += 32;
+	}
+
+	// Conditions
+	{
+		const int top = y;
+		HiRes::drawText(_out, fHead, rx, y, "Condition", HEAD_R, HEAD_G, HEAD_B, false);
+		y += 22;
+		const char *const *condNames = c._sex == FEMALE ? Res.CONDITION_NAMES_F : Res.CONDITION_NAMES_M;
+		int n = 0;
+		for (int i = 0; i < NO_CONDITION; ++i) {
+			if (!c._conditions[i])
+				continue;
+			const int cx = rx + (n % 2) * 110, cy = y + (n / 2) * 18;
+			if (cy < P.bottom - 120)
+				HiRes::drawText(_out, fSmall, cx, cy, HiRes::fitText(fSmall, condNames[i], 104), BAD_R, BAD_G, BAD_B, false);
+			++n;
+		}
+		if (!n)
+			HiRes::drawText(_out, fSmall, rx, y, condNames[NO_CONDITION], OK_R, OK_G, OK_B, false);
+		cellZone(Common::Rect(rx - 6, top - 4, P.right - 20, MIN(y + MAX(1, (n + 1) / 2) * 18, P.bottom - 118)), 19);
+	}
+
+	// Experience, age, skills and awards
+	y = P.bottom - 112;
+	HiRes::fillRect(_out, Common::Rect(P.left + 20, y - 8, P.right - 20, y - 7), 150, 110, 60);
+	const int cw = (P.width() - 56) / 4;
+	struct InfoCell { const char *label; int cell; Common::String value, sub; };
+	const int age = c.getAge(), baseAge = c.getAge(true);
+	const InfoCell cells[4] = {
+		{ "Experience", 15, Common::String::format("%u", c.getCurrentExperience()),
+			canLevel ? Common::String("Can train") : Common::String::format("Next %u", c.nextExperienceLevel()) },
+		{ "Age", 7, Common::String::format("%d", age), age != baseAge ? Common::String::format("Base %d", baseAge) : Common::String() },
+		{ "Skills", 13, Common::String::format("%d", c.getNumSkills()), Common::String() },
+		{ "Awards", 14, Common::String::format("%d", c.getNumAwards()), Common::String() }
+	};
+	for (int i = 0; i < 4; ++i) {
+		const int cx = P.left + 28 + i * cw;
+		cellZone(Common::Rect(cx - 8, y, cx + cw - 12, y + 52), cells[i].cell);
+		HiRes::drawText(_out, fHead, cx, y + 6, cells[i].label, HEAD_R, HEAD_G, HEAD_B, false);
+		HiRes::drawText(_out, fTitle, cx, y + 24, cells[i].value, INK_R, INK_G, INK_B, false);
+		if (!cells[i].sub.empty())
+			HiRes::drawText(_out, fSmall, cx + HiRes::textWidth(fTitle, cells[i].value) + 10, y + 32, cells[i].sub,
+				(i == 0 && canLevel) ? BLUE_R : 110, (i == 0 && canLevel) ? BLUE_G : 84, (i == 0 && canLevel) ? BLUE_B : 56, false);
+	}
+
+	// Buttons
+	y = P.bottom - 52;
+	struct SheetButton { const char *label; int tx, ty; };
+	static const SheetButton BUTTONS[4] = { { "Items", 297, 21 }, { "Quick ref", 297, 53 }, { "Exchange", 297, 85 }, { "Exit", 297, 117 } };
+	const bool down = _mouseDown;
+	for (int i = 0; i < 4; ++i) {
+		const Common::Rect b(P.left + 28 + i * cw, y, P.left + 28 + i * cw + cw - 24, y + 36);
+		const bool over = b.contains(_mouse);
+		const int sh = over ? (down ? -26 : 18) : 0;
+		HiRes::fillRect(_out, b, 70 + sh, 46 + sh, 24 + sh);
+		HiRes::frameRect(_out, b, 220, 170, 70, 255, 2);
+		HiRes::drawTextCentered(_out, fHead, b.left + b.width() / 2, b.top + 9, BUTTONS[i].label, 255, 236, 170);
+		zone(b, -1, BUTTONS[i].tx, BUTTONS[i].ty);
+	}
 }
 
 } // End of namespace Xeen

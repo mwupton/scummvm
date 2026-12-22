@@ -267,6 +267,7 @@ private:
 	void renderHud();
 	void hudView(const Common::Rect &view);
 	void hudMonsters(const Common::Rect &view, uint32 now);
+	void hudCharSheet(const Common::Rect &view);
 	void hudParty();
 	void hudInfo();
 	void hudEffects();
@@ -393,6 +394,7 @@ public:
 		Common::Point _target;
 	};
 	Common::Array<HudZone> _hudZones;
+	Common::Array<HudZone> _hiZones;
 	void addZone(const Common::Rect &r, int targetX, int targetY);
 
 	/**

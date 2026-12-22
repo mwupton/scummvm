@@ -175,6 +175,8 @@ bool Screen::layoutWanted(bool &fullScreen) {
 	if (_menuSeen) {
 		_menuSeen = false;
 		clearArt();
+		// The faces were drawn while the menu was up: draw them again
+		_vm->_interface->drawParty(false);
 	}
 
 	// Any open dialog window is shown at its original size over the view.

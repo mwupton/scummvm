@@ -452,6 +452,8 @@ public:
 	int _hudTeleportSel;
 	bool _hudJournalActive;
 	bool _hudMapActive;
+	Graphics::ManagedSurface _viewCache;	// the last view without a window over it
+	bool _viewCacheOk;
 	int _hudJournalSel;
 	int _hudJournalTab;
 	void drawJournal();

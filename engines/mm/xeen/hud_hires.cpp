@@ -1195,8 +1195,29 @@ void Screen::renderHud() {
 	hudView(view);
 	hudMonsters(view, now);
 
+	// Under a window the last picture of the world stays, a little darker
+	const bool covered = !_overlays.empty() || _hudMapActive || _hudJournalActive || _hudTeleportActive || (_hudCharacter && _hudCharSheet);
+	{
+		if (!covered && !_vm->_locations->isActive()) {
+			if (_viewCache.w != view.width() || _viewCache.h != view.height())
+				_viewCache.create(view.width(), view.height(), Graphics::PixelFormat(4, 8, 8, 8, 8, 16, 8, 0, 24));
+			for (int y = 0; y < view.height(); ++y)
+				memcpy(_viewCache.getBasePtr(0, y), _out.getBasePtr(view.left, view.top + y), view.width() * 4);
+			_viewCacheOk = true;
+		} else if (covered && _viewCacheOk && !_vm->_locations->isActive() && _viewCache.w == view.width() && _viewCache.h == view.height()) {
+			for (int y = 0; y < view.height(); ++y) {
+				const uint32 *s = (const uint32 *)_viewCache.getBasePtr(0, y);
+				uint32 *d = (uint32 *)_out.getBasePtr(view.left, view.top + y);
+				for (int x = 0; x < view.width(); ++x) {
+					const uint32 c = s[x];
+					d[x] = 0xFF000000 | ((((c >> 16) & 0xFF) * 166 >> 8) << 16) | ((((c >> 8) & 0xFF) * 166 >> 8) << 8) | (((c & 0xFF) * 166) >> 8);
+				}
+			}
+		}
+	}
+
 	// Compass
-	if (const HiImage *pill = _art.image("ui/compass.png")) {
+	if (const HiImage *pill = covered ? nullptr : _art.image("ui/compass.png")) {
 		const Common::Rect cr = hiRect("compass");
 		HiRes::blit(_out, *pill, cr.left, cr.top);
 		static const char *const NAMES[4] = { "N", "E", "S", "W" };
@@ -1385,10 +1406,10 @@ void Screen::hiTextDraw(int x, int y, const Common::String &s, int style) {
 }
 
 void Screen::hudItemInfo(const Common::Rect &view) {
-	const Common::Rect P(view.left + 12, view.bottom - 188, view.right - 12, view.bottom - 8);
+	const Common::Rect P(view.left + 12, view.bottom - 196, view.right - 12, view.bottom - 8);
 	hudPanel(P);
 	_hiText = true;
-	_hiTextOrg = Common::Point(P.left + 22, P.top + 14);
+	_hiTextOrg = Common::Point(P.left + 22, P.top + 10);
 	drawItemBreakdown();
 	_hiText = false;
 }

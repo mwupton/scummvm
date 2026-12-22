@@ -111,6 +111,7 @@ Screen::Screen(XeenEngine *vm) : _vm(vm) {
 	_hudTeleportSel = 0;
 	_hudJournalActive = false;
 	_hudMapActive = false;
+	_viewCacheOk = false;
 	_hudJournalSel = 0;
 	_hudJournalTab = 0;
 	_hudItemCategory = 0;

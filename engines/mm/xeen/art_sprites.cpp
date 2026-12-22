@@ -402,7 +402,12 @@ void Screen::applyText(const Graphics::ManagedSurface &base, const Common::Rect 
 		// The text, with the pack font
 		const HiFont *f = run->_reduced ? fontSmall : font;
 		uint32 col = _palArgb[run->_color];
-		if (_skinOn && (run->_text.size() > 1 || (run->_text[0] >= '0' && run->_text[0] <= '9'))) {
+		if (_skinOn && run->_text.size() == 1 && ((run->_text[0] | 0x20) >= 'a' && (run->_text[0] | 0x20) <= 'z')) {
+			// Hot key letters: dark red like the headings
+			const int lum = (((col >> 16) & 0xFF) * 3 + ((col >> 8) & 0xFF) * 6 + (col & 0xFF)) / 10;
+			if (lum > 110)
+				col = 0xFF000000 | (150 << 16) | (32 << 8) | 24;
+		} else if (_skinOn && (run->_text.size() > 1 || (run->_text[0] >= '0' && run->_text[0] <= '9'))) {
 			// Bright text colours do not read on the parchment: darken them, keeping the hue
 			const int r = (col >> 16) & 0xFF, g = (col >> 8) & 0xFF, b = col & 0xFF;
 			const int lum = (r * 3 + g * 6 + b) / 10;
@@ -511,6 +516,9 @@ void Screen::applyArt(const Graphics::ManagedSurface &base, const Common::Rect &
 		HiArtDraw *d = _artDraws[i];
 		const Common::Rect inter = d->_foot.findIntersectingRect(game);
 		if (inter.isEmpty() || !valid[i])
+			continue;
+		// Inside a dialog only pictures that lie within the window belong to it
+		if (_skinOn && !d->_btn && game.findIntersectingRect(d->_foot) != d->_foot)
 			continue;
 		const int fw = d->_foot.width();
 

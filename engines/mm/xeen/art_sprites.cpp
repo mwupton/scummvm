@@ -418,7 +418,7 @@ void Screen::applyArt(const Graphics::ManagedSurface &base, const Common::Rect &
 				const byte idx = core[fi] ? d->_bg[fi] : *(const byte *)base.getBasePtr(gx, gy);
 				const int wi = (gy - game.top) * game.width() + (gx - game.left);
 				const bool layered = written[wi] != 0 && core[fi];
-				const uint32 under = _palArgb[idx];
+				const uint32 under = skinColor(idx, gx, gy);
 				for (int sy = 0; sy < scale; ++sy) {
 					const int py = gy * 4 + (sy * 4 + 2) / scale; (void)py;
 					uint32 *dst = (uint32 *)_out.getBasePtr(ox + (gx - game.left) * scale, oy + (gy - game.top) * scale + sy);

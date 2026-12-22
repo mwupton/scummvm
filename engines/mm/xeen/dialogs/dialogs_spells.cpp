@@ -977,7 +977,7 @@ void LloydsBeacon::setSlot(Character &c, int slot, int map, int side, const Comm
 }
 
 void LloydsBeacon::drawList(Window &w, Character &c, int selected, Common::String *ttsMessage) {
-	Common::String text = Common::String::format("\r\003c\01400Lloyd's Beacon\003l\001\n");
+	Common::String text = Common::String::format("%s\003c\01400Lloyd's Beacon\003l\001\n", ttsMessage ? "" : "\r");
 	for (int i = 0; i < 5; ++i) {
 		int map, side;
 		Common::Point pos;
@@ -990,7 +990,7 @@ void LloydsBeacon::drawList(Window &w, Character &c, int selected, Common::Strin
 			text += Common::String::format("%s (%d, %d)", Map::getMazeName(map, side).c_str(), pos.x, pos.y);
 		text += "\001\n";
 	}
-	text += "\002Keys 1-5: choose slot\n S: set here   R: recall\001";
+	text += "\002Choose a slot: 1-5 or click\001\n\t000Set here (S)\t100Recall (R)";
 
 	w.writeString(text, false, ttsMessage);
 }
@@ -998,7 +998,6 @@ void LloydsBeacon::drawList(Window &w, Character &c, int selected, Common::Strin
 bool LloydsBeacon::execute() {
 	Combat &combat = *_vm->_combat;
 	EventsManager &events = *_vm->_events;
-	Interface &intf = *_vm->_interface;
 	Map &map = *_vm->_map;
 	Party &party = *_vm->_party;
 	Sound &sound = *_vm->_sound;
@@ -1037,7 +1036,6 @@ bool LloydsBeacon::execute() {
 	do {
 		do {
 			events.updateGameCounter();
-			intf.draw3d(true);
 
 			do {
 				events.pollEventsAndWait();
@@ -1091,13 +1089,11 @@ bool LloydsBeacon::execute() {
 }
 
 void LloydsBeacon::loadButtons() {
-	_iconSprites.load("lloyds.icn");
-
 	// Clicking a slot line chooses it
 	for (int i = 0; i < 5; ++i)
-		addButton(Common::Rect(84, 41 + i * 8 + 10, 252, 41 + i * 8 + 18), Common::KEYCODE_1 + i);
-	addButton(Common::Rect(226, 124, 250, 144), Res.KeyConstants.DialogsSpells.KEY_RETURN, &_iconSprites, kLloydsBeaconReturn);
-	addButton(Common::Rect(196, 124, 220, 144), Res.KeyConstants.DialogsSpells.KEY_SET, &_iconSprites, kLloydsBeaconSet);
+		addButton(Common::Rect(84, 54 + i * 10, 252, 64 + i * 10), Common::KEYCODE_1 + i);
+	addButton(Common::Rect(84, 108, 160, 122), Res.KeyConstants.DialogsSpells.KEY_SET);
+	addButton(Common::Rect(166, 108, 252, 122), Res.KeyConstants.DialogsSpells.KEY_RETURN);
 }
 
 #ifdef USE_TTS

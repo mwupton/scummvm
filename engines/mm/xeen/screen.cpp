@@ -2025,6 +2025,13 @@ void Screen::loadBackground(const Common::Path &name) {
 	assert(f.size() == (SCREEN_WIDTH * SCREEN_HEIGHT));
 	f.read((byte *)getPixels(), SCREEN_WIDTH * SCREEN_HEIGHT);
 	addDirtyRect(Common::Rect(0, 0, this->w, this->h));
+
+	// The redrawn main menu replaces this background
+	_menuBgOrig.clear();
+	if (_hires && name.baseName().equalsIgnoreCase("world.raw")) {
+		_menuBgOrig.resize(SCREEN_WIDTH * SCREEN_HEIGHT);
+		memcpy(&_menuBgOrig[0], getPixels(), SCREEN_WIDTH * SCREEN_HEIGHT);
+	}
 }
 
 void Screen::loadPage(int pageNum) {

@@ -219,6 +219,8 @@ void Screen::updateHires() {
 			}
 		}
 	}
+	if (mode != HM_CLASSIC)
+		_menuBgOrig.clear();
 	const bool changed = mode != _hiMode || mode != _hiLastMode;
 	_hiMode = mode;
 
@@ -266,7 +268,54 @@ void Screen::updateHires() {
 	_dirtyRects.clear();
 }
 
+bool Screen::renderMenuArt() {
+	if (_menuBgOrig.empty())
+		return false;
+	const HiImage *menuBg = _art.image("screens/menu_background.png");
+	const HiImage *title = _art.image("screens/title_world_of_xeen.png");
+	if (!menuBg)
+		return false;
+
+	// Pixels that the menu drew over the original background
+	int changed = 0;
+	for (int y = 0; y < SCREEN_HEIGHT; ++y) {
+		const byte *src = (const byte *)getBasePtr(0, y);
+		const byte *org = &_menuBgOrig[y * SCREEN_WIDTH];
+		for (int x = 0; x < SCREEN_WIDTH; ++x)
+			changed += src[x] != org[x];
+	}
+	const bool menu = changed > 4000;
+	const HiImage *art = (menu || !title) ? menuBg : title;
+
+	// The 1280x800 picture, fitted to the height of the output
+	_out.fillRect(Common::Rect(0, 0, HI_WIDTH, HI_HEIGHT), 0xFF000000);
+	const int w = HI_HEIGHT * 16 / 10, x0 = (HI_WIDTH - w) / 2;
+	HiDrawParams p;
+	HiRes::drawScaled(_out, *art, x0, 0, w, p, Common::Rect(0, 0, HI_WIDTH, HI_HEIGHT));
+
+	if (menu) {
+		// The menu's own pixels, at the size and place the mouse expects
+		const int cx = (HI_WIDTH - SCREEN_WIDTH * 3) / 2, cy = (HI_HEIGHT - SCREEN_HEIGHT * 3) / 2;
+		for (int y = 24; y < 180; ++y) {
+			const byte *src = (const byte *)getBasePtr(0, y);
+			const byte *org = &_menuBgOrig[y * SCREEN_WIDTH];
+			for (int x = 72; x < 248; ++x) {
+				if (src[x] == org[x])
+					continue;
+				const uint32 c = _palArgb[src[x]];
+				for (int sy = 0; sy < 3; ++sy) {
+					uint32 *d = (uint32 *)_out.getBasePtr(cx + x * 3, cy + y * 3 + sy);
+					d[0] = d[1] = d[2] = c;
+				}
+			}
+		}
+	}
+	return true;
+}
+
 void Screen::renderClassic3x() {
+	if (renderMenuArt())
+		return;
 	_out.fillRect(Common::Rect(0, 0, HI_WIDTH, HI_HEIGHT), 0xFF000000);
 	const int x0 = (HI_WIDTH - SCREEN_WIDTH * 3) / 2, y0 = (HI_HEIGHT - SCREEN_HEIGHT * 3) / 2;
 	for (int y = 0; y < SCREEN_HEIGHT; ++y) {

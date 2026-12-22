@@ -277,6 +277,8 @@ private:
 	// While set, the text and icons of the original information panels are drawn
 	// in the redrawn style, at 9/5 of their size from _hiTextOrg
 	bool _hiText = false;
+	Common::Array<byte> _menuBgOrig;	// the original main menu background, while the menu is shown
+	bool renderMenuArt();
 	Common::Point _hiTextOrg;
 	Common::String spellDamageText(const Character &c, int spellId) const;
 	bool spellDetails(int spellId, Common::String &type, int &elem, Common::String &range) const;

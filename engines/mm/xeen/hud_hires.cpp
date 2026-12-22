@@ -875,16 +875,16 @@ bool Screen::drawFaceArt(const Character &c, int left, int top, int size) {
 	if (!_art.hasPack() || !c._faceSprites)
 		return false;
 	int frame = Res.FACE_CONDITION_FRAMES[const_cast<Character &>(c).worstCondition()];
-	Common::String name;
-	if (frame > 4) {
-		frame -= 5;
-		name = "dse.fac";
-	} else {
-		name = c._faceSprites->filename().baseName();
-		name.toLowercase();
-	}
+	Common::String name = c._faceSprites->filename().baseName();
+	name.toLowercase();
 	Common::Point off;
 	const HiImage *img = artFrame(name, frame, off);
+	if (!img && frame > 4) {
+		// Not in the person's own file: the shared dead, stone and eradicated faces
+		frame -= 5;
+		name = "dse.fac";
+		img = artFrame(name, frame, off);
+	}
 	if (!img)
 		return false;
 	HiRes::drawScaled(_out, *img, left, top, size, HiDrawParams(), Common::Rect(0, 0, _out.w, _out.h));
@@ -1760,7 +1760,7 @@ void Screen::renderCreate() {
 			HiRes::frameRect(_out, Common::Rect(r.left + 8, r.top + 6, r.right - 8, r.bottom - 6), 255, 236, 150, 255, 2);
 	};
 
-	HiRes::drawTextCentered(_out, fTitle, 640, 34, "Create Character", 236, 200, 120);
+	HiRes::drawTextCentered(_out, fTitle, 640, 26, "Create Character", 236, 200, 120);
 
 	// Portrait and counter
 	if (c._char)
@@ -1829,11 +1829,12 @@ void Screen::renderCreate() {
 		const Common::Rect row(968, 68 + 42 * i, 1236, 110 + 42 * i);
 		if (c._sel == i)
 			HiRes::fillRect(_out, row, 236, 190, 90, 70);
+			HiRes::frameRect(_out, row, 236, 190, 90, 200, 1);
 		const HiImage *img = frameImg(24 + 2 * i + (c._sel == i ? 1 : 0));
 		if (img)
 			HiRes::blit(_out, *img, 976, 70 + 42 * i);
 		const int v = c._allowed[i] ? (c._sel == i ? 255 : 245) : 115;
-		HiRes::drawText(_out, fName, 1040, 90 + 42 * i, Res.CLASS_NAMES[i], v, c._allowed[i] ? (c._sel == i ? 220 : 245) : 115, c._allowed[i] ? (c._sel == i ? 120 : 245) : 120);
+		HiRes::drawText(_out, fName, 1040, 82 + 42 * i, Res.CLASS_NAMES[i], v, c._allowed[i] ? (c._sel == i ? 220 : 245) : 115, c._allowed[i] ? (c._sel == i ? 120 : 245) : 120);
 		zone(row, 233, 24 + 11 * i);
 	}
 

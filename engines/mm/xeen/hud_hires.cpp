@@ -222,10 +222,21 @@ void Screen::updateHires() {
 	const bool changed = mode != _hiMode || mode != _hiLastMode;
 	_hiMode = mode;
 
-	if (mode != HM_CLASSIC && !changed && now >= _hiLastDraw && now - _hiLastDraw < 20) {
-		_dirtyRects.clear();
-		return;
+	if (mode != HM_CLASSIC && !changed && now >= _hiLastDraw) {
+		// Only compose again when something shows a change: the game screen, the
+		// mouse, an animation, or after a while (the clock and so on)
+		bool animated = !_monsterDraws.empty() || !_dying.empty() || !_dirtyRects.empty()
+			|| _mouse != _hiLastMouse || _mouseDown != _hiLastDown;
+		for (int i = 0; i < 40 && !animated; ++i)
+			animated = now < _flashUntil[i];
+		const uint32 wait = animated ? 33 : 250;
+		if (now - _hiLastDraw < wait) {
+			_dirtyRects.clear();
+			return;
+		}
 	}
+	_hiLastMouse = _mouse;
+	_hiLastDown = _mouseDown;
 	_hiLastDraw = now;
 	_hiLastMode = mode;
 
@@ -409,20 +420,26 @@ Common::Rect Screen::monsterRect(const HiMonsterDraw &d, const Common::Rect &vie
 	return Common::Rect(cx - size * 3 / 10, feet - size * 680 / 720 + size / 8, cx + size * 3 / 10, feet);
 }
 
-void Screen::drawMonster(const HiMonsterDraw &d, int kind, int frame, const Common::Rect &view) {
+void Screen::drawMonster(const HiMonsterDraw &d, int kind, int frame, const Common::Rect &view, int percent, int lowerPercent) {
 	const HiImage *img = _art.monsterFrame(d._set, kind, frame);
 	if (!img)
 		return;
-	const int size = monsterSize(d._scale16);
+	const int size = monsterSize(d._scale16) * percent / 100;
 	if (size < 4)
 		return;
 	const int cx = view.left + (d._cx - HUD_VIEW_SRC.left) * 4;
-	const int feet = view.top + (d._feetY - HUD_VIEW_SRC.top) * 4;
+	const int feet = view.top + (d._feetY - HUD_VIEW_SRC.top) * 4 + size * lowerPercent / 100;
 	const int left = cx - size / 2;
 	const int top = feet - size * 680 / 720;
 
 	HiDrawParams p;
 	p._flip = d._flip != 0;
+
+	// Indoors the light is warm
+	if (!_vm->_map->_isOutdoors) {
+		p._mulG = 224;
+		p._mulB = 190;
+	}
 
 	// Farther monsters fade towards the colour of their surroundings
 	p._haze = (16 - d._scale16) * 8;
@@ -479,13 +496,56 @@ void Screen::hudMonsters(const Common::Rect &view, uint32 now) {
 			_dying.remove_at(i);
 			continue;
 		}
-		drawMonster(dy._draw, HiMonsterSet::DEATH, idx, view);
+		drawMonster(dy._draw, HiMonsterSet::DEATH, idx, view, 100, 0);
 	}
 
-	for (const HiMonsterDraw &d : _monsterDraws) {
-		int kind, frame;
-		monsterPose(d, now, kind, frame);
-		drawMonster(d, kind, frame, view);
+	// Three monsters on the nearest square are drawn smaller, the one in the middle
+	// a little lower and in front, so that they don't hide each other
+	Combat &combat = *_vm->_combat;
+	const MazeMonster *base = _vm->_map->_mobData._monsters.empty() ? nullptr : &_vm->_map->_mobData._monsters[0];
+	Common::Array<int> front;
+	for (uint i = 0; i < _monsterDraws.size() && base; ++i) {
+		const int idx = (int)(_monsterDraws[i]._monster - base);
+		for (int k = 0; k < 3; ++k) {
+			if (combat._attackMonsters[k] == idx)
+				front.push_back(i);
+		}
+	}
+	int middle = -1;
+	if (front.size() == 3) {
+		middle = front[0];
+		for (int i : front) {
+			if (_monsterDraws[i]._cx > _monsterDraws[middle]._cx)
+				middle = i;
+		}
+		// The one between the other two
+		int lo = front[0], hi = front[0];
+		for (int i : front) {
+			if (_monsterDraws[i]._cx < _monsterDraws[lo]._cx)
+				lo = i;
+			if (_monsterDraws[i]._cx > _monsterDraws[hi]._cx)
+				hi = i;
+		}
+		for (int i : front) {
+			if (i != lo && i != hi)
+				middle = i;
+		}
+	}
+
+	for (int pass = 0; pass < 2; ++pass) {
+		for (uint i = 0; i < _monsterDraws.size(); ++i) {
+			const bool isMiddle = (int)i == middle;
+			if (isMiddle != (pass == 1))
+				continue;
+			const HiMonsterDraw &d = _monsterDraws[i];
+			int kind, frame;
+			monsterPose(d, now, kind, frame);
+			bool inFront = false;
+			for (int f : front)
+				inFront |= f == (int)i;
+			const bool crowded = middle >= 0 && inFront;
+			drawMonster(d, kind, frame, view, crowded ? 76 : 100, isMiddle ? 4 : 0);
+		}
 	}
 }
 

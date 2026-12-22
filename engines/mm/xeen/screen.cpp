@@ -131,6 +131,7 @@ Screen::Screen(XeenEngine *vm) : _vm(vm) {
 	_hiLayoutLoaded = false;
 	_hiHudOk = false;
 	_mouseDown = false;
+	_hiLastDown = false;
 	_monsterScale = ConfMan.hasKey("xeen_monster_scale") ? CLIP(ConfMan.getInt("xeen_monster_scale"), 20, 150) : 66;
 	Common::fill(&_flashUntil[0], &_flashUntil[40], 0);
 	Common::fill(&_curPal[0], &_curPal[PALETTE_SIZE], 0);

@@ -221,8 +221,8 @@ private:
 	bool _hiLayoutLoaded;
 	bool _hiHudOk;
 	Common::Array<HiButton> _hiButtons;
-	Common::Point _mouse;
-	bool _mouseDown;
+	Common::Point _mouse, _hiLastMouse;
+	bool _mouseDown, _hiLastDown;
 	uint32 _flashUntil[40];
 	Common::Point _ovlOrigin;
 	int _monsterScale;
@@ -248,7 +248,7 @@ private:
 	void hudDot(int cx, int cy, int r, int cr, int cg, int cb);
 	void hudElement(int x, int y, int elem);
 	void monsterPose(const HiMonsterDraw &d, uint32 now, int &kind, int &frame);
-	void drawMonster(const HiMonsterDraw &d, int kind, int frame, const Common::Rect &view);
+	void drawMonster(const HiMonsterDraw &d, int kind, int frame, const Common::Rect &view, int percent, int lowerPercent);
 	Common::Rect monsterRect(const HiMonsterDraw &d, const Common::Rect &view) const;
 	bool legacyOverlayActive() const;
 	int monsterSize(int scale16) const;

@@ -110,7 +110,6 @@ struct HiMonsterSet {
 class HiRes {
 private:
 	Common::FSNode _rootNode;
-	Common::FSNode nodeFor(const Common::String &rel) const;
 	bool _packChecked;
 	bool _hasPack;
 	Common::HashMap<Common::String, HiMonsterSet *> _sets;
@@ -162,6 +161,7 @@ public:
 	 * Reads a text file of the pack
 	 */
 	bool readLines(const Common::String &rel, Common::StringArray &lines) const;
+	Common::FSNode nodeFor(const Common::String &rel) const;
 
 	/*---- Drawing ----*/
 

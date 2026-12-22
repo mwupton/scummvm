@@ -171,6 +171,8 @@ struct HiButton {
 		_disabled(false), _active(false) {}
 };
 
+void installAudioHooks();
+
 class Screen : public Graphics::Screen {
 private:
 	XeenEngine *_vm;
@@ -395,6 +397,7 @@ public:
 	 * Returns true when the game is shown in the 1280x720 true colour mode
 	 */
 	bool isHires() const { return _hires; }
+	HiRes &hiArt() { return _art; }
 	const HiImage *cursorArt(Common::Point &off) { return artFrame("mouse.icn", 0, off); }
 
 	/**

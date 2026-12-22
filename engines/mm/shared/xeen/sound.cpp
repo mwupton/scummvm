@@ -35,6 +35,16 @@ namespace MM {
 namespace Shared {
 namespace Xeen {
 
+Audio::AudioStream *(*g_songStreamHook)(const Common::Path &name, int side) = nullptr;
+Audio::AudioStream *(*g_sfxStreamHook)(uint effectOffset, int side) = nullptr;
+Audio::AudioStream *(*g_vocStreamHook)(const Common::Path &name, int side) = nullptr;
+bool (*g_cdPlayHook)(int track, int start, int length) = nullptr;
+
+void Sound::stopHiMusic() {
+	if (_mixer)
+		_mixer->stopHandle(_hiMusic);
+}
+
 Sound::Sound(Audio::Mixer *mixer) : _mixer(mixer), _fxOn(true), _musicOn(true), _subtitles(false),
 _songData(nullptr), _SoundDriver(nullptr), _effectsData(nullptr), _musicSide(0), _musicPercent(100),
 _musicVolume(0), _sfxVolume(0) {
@@ -90,6 +100,16 @@ void Sound::playSound(Common::SeekableReadStream &s, int unused) {
 }
 
 void Sound::playSound(const Common::Path &name, int unused) {
+	if (g_vocStreamHook) {
+		if (Audio::AudioStream *hs = g_vocStreamHook(name, _musicSide)) {
+			stopSound();
+			if (_fxOn)
+				_mixer->playStream(Audio::Mixer::kSFXSoundType, &_soundHandle, hs);
+			else
+				delete hs;
+			return;
+		}
+	}
 	File f;
 	if (!f.open(name))
 		error("Could not open sound - %s", name.toString().c_str());
@@ -99,6 +119,16 @@ void Sound::playSound(const Common::Path &name, int unused) {
 
 #ifdef ENABLE_XEEN
 void Sound::playSound(const Common::Path &name, int ccNum, int unused) {
+	if (g_vocStreamHook) {
+		if (Audio::AudioStream *hs = g_vocStreamHook(name, ccNum)) {
+			stopSound();
+			if (_fxOn)
+				_mixer->playStream(Audio::Mixer::kSFXSoundType, &_soundHandle, hs);
+			else
+				delete hs;
+			return;
+		}
+	}
 	File f;
 	if (!f.open(name, ccNum))
 		error("Could not open sound - %s", name.toString().c_str());
@@ -242,6 +272,13 @@ void Sound::playFX(uint effectId) {
 		return;
 	loadEffectsData();
 
+	if (g_sfxStreamHook && effectId < _effectsOffsets.size()) {
+		if (Audio::AudioStream *hs = g_sfxStreamHook(_effectsOffsets[effectId], _musicSide)) {
+			_mixer->playStream(Audio::Mixer::kSFXSoundType, &_hiFx, hs);
+			return;
+		}
+	}
+
 	if (_SoundDriver && effectId < _effectsOffsets.size()) {
 		const byte *dataP = &_effectsData[_effectsOffsets[effectId]];
 		_SoundDriver->playFX(effectId, dataP);
@@ -249,6 +286,8 @@ void Sound::playFX(uint effectId) {
 }
 
 void Sound::stopFX(bool force) {
+	if (_mixer)
+		_mixer->stopHandle(_hiFx);
 	if (_SoundDriver)
 		_SoundDriver->stopFX(force);
 }
@@ -294,6 +333,15 @@ void Sound::playSong(const Common::Path &name, int param) {
 	if (isMusicPlaying() && name == _currentMusic)
 		return;
 
+	if (g_songStreamHook && _musicOn) {
+		if (Audio::AudioStream *hs = g_songStreamHook(name, _musicSide)) {
+			stopSong();
+			_mixer->playStream(Audio::Mixer::kMusicSoundType, &_hiMusic, hs);
+			_currentMusic = name;
+			return;
+		}
+	}
+
 	Common::File mf;
 	if (mf.open(name)) {
 		playSong(mf);
@@ -320,7 +368,7 @@ void Sound::setMusicOn(bool isOn) {
 }
 
 bool Sound::isMusicPlaying() const {
-	return _SoundDriver && _SoundDriver->isPlaying();
+	return (_SoundDriver && _SoundDriver->isPlaying()) || _mixer->isSoundHandleActive(_hiMusic);
 }
 
 void Sound::setMusicPercent(byte percent) {

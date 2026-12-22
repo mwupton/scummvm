@@ -148,6 +148,7 @@ Screen::Screen(XeenEngine *vm) : _vm(vm) {
 			return g_vm->_screen->artBegin(res, dest, frame, pos, bounds, flags, scale);
 		};
 		Shared::Xeen::g_spriteArtEnd = []() { g_vm->_screen->artEnd(); };
+		installAudioHooks();
 	}
 	Common::fill(&_boostBefore[0], &_boostBefore[6], 0);
 	Common::fill(&_artPal[0], &_artPal[PALETTE_SIZE], 0);

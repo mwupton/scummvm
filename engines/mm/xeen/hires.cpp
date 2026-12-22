@@ -194,22 +194,35 @@ bool HiRes::hasPack() {
 		return _hasPack;
 	_packChecked = true;
 
-	if (ConfMan.hasKey("xeen_art_path")) {
-		Common::FSNode node(Common::Path(ConfMan.get("xeen_art_path"), Common::Path::kNativeSeparator));
-		if (node.isDirectory())
-			SearchMan.addDirectory("xeenart", node, 0, 4);
+	// Folders that may hold the pack: set by hand, next to the game files,
+	// in the extra path, or next to where the program is run from
+	Common::Array<Common::FSNode> candidates;
+	if (ConfMan.hasKey("xeen_art_path"))
+		candidates.push_back(Common::FSNode(Common::Path(ConfMan.get("xeen_art_path"), Common::Path::kNativeSeparator)));
+	static const char *const SUBS[] = { "redraw/pack", "pack", "redraw" };
+	Common::Array<Common::Path> bases;
+	if (ConfMan.hasKey("path"))
+		bases.push_back(ConfMan.getPath("path"));
+	if (ConfMan.hasKey("extrapath"))
+		bases.push_back(ConfMan.getPath("extrapath"));
+	bases.push_back(Common::Path("."));
+	for (const Common::Path &base : bases) {
+		for (const char *sub : SUBS)
+			candidates.push_back(Common::FSNode(base.join(sub)));
 	}
 
-	static const char *const ROOTS[] = { "", "redraw/pack/", "pack/", "redraw/" };
-	for (const char *root : ROOTS) {
-		_root = Common::Path(root);
-		if (fileExists("pack.txt") || fileExists("ui/layout.txt")) {
+	for (const Common::FSNode &node : candidates) {
+		if (!node.isDirectory())
+			continue;
+		if (node.getChild("pack.txt").exists() || node.getChild("ui").getChild("layout.txt").exists()
+				|| node.getChild("monsters").isDirectory()) {
+			SearchMan.addDirectory("xeenart", node, 0, 5);
+			_root = Common::Path();
 			_hasPack = true;
+			debug(1, "Xeen art pack: %s", node.getPath().toString().c_str());
 			break;
 		}
 	}
-	if (!_hasPack)
-		_root = Common::Path();
 	return _hasPack;
 }
 

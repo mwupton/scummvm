@@ -249,6 +249,7 @@ private:
 	void hudElement(int x, int y, int elem);
 	void monsterPose(const HiMonsterDraw &d, uint32 now, int &kind, int &frame);
 	void drawMonster(const HiMonsterDraw &d, int kind, int frame, const Common::Rect &view);
+	Common::Rect monsterRect(const HiMonsterDraw &d, const Common::Rect &view) const;
 	bool legacyOverlayActive() const;
 	int monsterSize(int scale16) const;
 	const HiFont *hf(const char *name) { return _art.font(name); }

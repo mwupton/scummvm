@@ -210,6 +210,14 @@ void Screen::updateHires() {
 	if (wanted) {
 		loadHiLayout();
 		mode = (_hiHudOk && !legacyOverlayActive()) ? HM_HUD : HM_LEGACY;
+		if (mode == HM_HUD) {
+			// The list of monsters of the original combat screen sits in the right
+			// hand panel: the redrawn interface has its own target panel instead
+			for (int i = (int)_overlays.size() - 1; i >= 0; --i) {
+				if (_overlays[i].left >= 220)
+					_overlays.remove_at(i);
+			}
+		}
 	}
 	const bool changed = mode != _hiMode || mode != _hiLastMode;
 	_hiMode = mode;
@@ -394,6 +402,13 @@ void Screen::monsterPose(const HiMonsterDraw &d, uint32 now, int &kind, int &fra
 	frame = ((now + phase) / 90) % n;
 }
 
+Common::Rect Screen::monsterRect(const HiMonsterDraw &d, const Common::Rect &view) const {
+	const int size = monsterSize(d._scale16);
+	const int cx = view.left + (d._cx - HUD_VIEW_SRC.left) * 4;
+	const int feet = view.top + (d._feetY - HUD_VIEW_SRC.top) * 4;
+	return Common::Rect(cx - size * 3 / 10, feet - size * 680 / 720 + size / 8, cx + size * 3 / 10, feet);
+}
+
 void Screen::drawMonster(const HiMonsterDraw &d, int kind, int frame, const Common::Rect &view) {
 	const HiImage *img = _art.monsterFrame(d._set, kind, frame);
 	if (!img)
@@ -537,6 +552,21 @@ Common::Point Screen::hudMouseToGame(const Common::Point &pt) const {
 	}
 
 	const Common::Rect view = hiRect("view");
+
+	// In combat, clicking a monster picks it from the original list of targets
+	if (_vm->_mode == MODE_COMBAT && view.contains(pt)) {
+		Combat &combat = *_vm->_combat;
+		const Common::Array<MazeMonster> &monsters = _vm->_map->_mobData._monsters;
+		for (int i = (int)_monsterDraws.size() - 1; i >= 0; --i) {
+			if (!monsterRect(_monsterDraws[i], view).contains(pt))
+				continue;
+			const int idx = (int)(_monsterDraws[i]._monster - &monsters[0]);
+			for (int k = 0; k < 3; ++k) {
+				if (combat._attackMonsters[k] == idx)
+					return Common::Point(270, 32 + 10 * k);
+			}
+		}
+	}
 	if (view.contains(pt))
 		return Common::Point(HUD_VIEW_SRC.left + (pt.x - view.left) / 4, HUD_VIEW_SRC.top + (pt.y - view.top) / 4);
 

@@ -242,7 +242,10 @@ Common::FSNode HiRes::nodeFor(const Common::String &rel) const {
 }
 
 bool HiRes::load(const Common::String &rel, HiImage &out, int maxSize) const {
-	Common::SeekableReadStream *f = nodeFor(rel).createReadStream();
+	const Common::FSNode fn = nodeFor(rel);
+	if (!fn.isReadable())
+		return false;
+	Common::SeekableReadStream *f = fn.createReadStream();
 	if (!f)
 		return false;
 
@@ -305,7 +308,10 @@ const HiImage *HiRes::image(const Common::String &rel, int maxSize) {
 }
 
 bool HiRes::readLines(const Common::String &rel, Common::StringArray &lines) const {
-	Common::SeekableReadStream *f = nodeFor(rel).createReadStream();
+	const Common::FSNode fn = nodeFor(rel);
+	if (!fn.isReadable())
+		return false;
+	Common::SeekableReadStream *f = fn.createReadStream();
 	if (!f)
 		return false;
 	while (!f->eos()) {

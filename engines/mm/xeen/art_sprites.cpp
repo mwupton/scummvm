@@ -308,8 +308,11 @@ void Screen::applyText(const Graphics::ManagedSurface &base, const Common::Rect 
 			}
 		}
 		if (bad * 2 > total) {
-			delete run;
-			_textRuns.remove_at(i--);
+			// Only the screen itself shows that the text is gone, the other surfaces are copies
+			if ((const void *)&base == (const void *)this) {
+				delete run;
+				_textRuns.remove_at(i--);
+			}
 			continue;
 		}
 
@@ -325,7 +328,7 @@ void Screen::applyText(const Graphics::ManagedSurface &base, const Common::Rect 
 					if (!game.contains(Common::Point(gx, gy)))
 						continue;
 					const byte idx = isCore[y * 8 + x] ? c._bg[y * 8 + x] : *(const byte *)base.getBasePtr(gx, gy);
-					const uint32 col = _palArgb[idx];
+					const uint32 col = skinColor(idx, gy);
 					for (int sy = 0; sy < scale; ++sy) {
 						uint32 *d = (uint32 *)_out.getBasePtr(ox + (gx - game.left) * scale, oy + (gy - game.top) * scale + sy);
 						for (int sx = 0; sx < scale; ++sx)

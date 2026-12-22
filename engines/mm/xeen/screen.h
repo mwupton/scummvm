@@ -259,6 +259,12 @@ private:
 	uint32 _flashUntil[40];
 	Common::Point _ovlOrigin;
 	int _ovlScale = 3;
+	// Repainting of a dialog's background while it is drawn
+	bool _skinOn = false;
+	bool _skinBg[256];
+	uint32 _skinMain = 0;
+	Common::Rect _skinRect;
+	uint32 skinColor(byte idx, int gy) const;
 	int _monsterScale;
 	Common::Array<HiMonsterDraw> _monsterDraws, _prevMonsterDraws;
 	Common::HashMap<uint32, HiMonsterAnim> _anims;

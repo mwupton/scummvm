@@ -271,6 +271,10 @@ void Window::drawList(DrawStruct *items, int count) {
 		pt.x += _innerBounds.left;
 		pt.y += _innerBounds.top;
 
+		// Monsters with redrawn art are drawn later, over the enlarged view
+		if (items->_monster && g_vm->_screen->recordMonster(*this, *items, pt))
+			continue;
+
 		items->_sprites->draw(*this, items->_frame, pt, items->_flags, items->_scale);
 	}
 }

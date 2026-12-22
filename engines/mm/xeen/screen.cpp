@@ -19,7 +19,9 @@
  *
  */
 
+#include "common/config-manager.h"
 #include "common/system.h"
+#include "graphics/cursorman.h"
 #include "graphics/paletteman.h"
 #include "graphics/surface.h"
 #include "mm/xeen/screen.h"
@@ -122,6 +124,22 @@ Screen::Screen(XeenEngine *vm) : _vm(vm) {
 	_layoutActive = false;
 	_classicDepth = 0;
 	_batDepthValid = false;
+	_hires = hiresWanted();
+	_hiMode = HM_CLASSIC;
+	_hiLastMode = HM_CLASSIC;
+	_hiLastDraw = 0;
+	_hiLayoutLoaded = false;
+	_hiHudOk = false;
+	_mouseDown = false;
+	_monsterScale = ConfMan.hasKey("xeen_monster_scale") ? CLIP(ConfMan.getInt("xeen_monster_scale"), 20, 150) : 66;
+	Common::fill(&_flashUntil[0], &_flashUntil[40], 0);
+	Common::fill(&_curPal[0], &_curPal[PALETTE_SIZE], 0);
+	Common::fill(&_palArgb[0], &_palArgb[256], 0xFF000000);
+	if (_hires) {
+		_out.create(HI_WIDTH, HI_HEIGHT, Graphics::PixelFormat(4, 8, 8, 8, 8, 16, 8, 0, 24));
+		_out.clear(0xFF000000);
+		Shared::Xeen::g_paletteGrabber = [](byte *pal) { g_vm->_screen->grabGamePalette(pal); };
+	}
 	Common::fill(&_boostBefore[0], &_boostBefore[6], 0);
 	Common::fill(&_artPal[0], &_artPal[PALETTE_SIZE], 0);
 	Common::fill(&_ts[0][0], &_ts[0][0] + sizeof(_ts), 0);
@@ -158,7 +176,41 @@ bool Screen::layoutWanted(bool &fullScreen) {
 	return !fullScreen;
 }
 
+bool Screen::hiresWanted() {
+	if (ConfMan.hasKey("xeen_new_art"))
+		return ConfMan.getBool("xeen_new_art");
+#if defined(__arm__) || defined(__aarch64__)
+	return false;
+#else
+	return true;
+#endif
+}
+
+void Screen::setGamePalette(const byte *pal, int start, int count) {
+	if (_hires) {
+		memcpy(&_curPal[start * 3], pal, count * 3);
+		for (int i = start; i < start + count && i < 256; ++i)
+			_palArgb[i] = 0xFF000000 | (_curPal[i * 3] << 16) | (_curPal[i * 3 + 1] << 8) | _curPal[i * 3 + 2];
+		// The mouse cursor is an 8-bit picture and needs the palette too
+		CursorMan.replaceCursorPalette(_curPal, 0, 256);
+		CursorMan.disableCursorPalette(false);
+	} else {
+		g_system->getPaletteManager()->setPalette(pal, start, count);
+	}
+}
+
+void Screen::grabGamePalette(byte *pal) const {
+	if (_hires)
+		memcpy(pal, _curPal, PALETTE_SIZE);
+	else
+		g_system->getPaletteManager()->grabPalette(pal, 0, PALETTE_COUNT);
+}
+
 void Screen::update() {
+	if (_hires) {
+		updateHires();
+		return;
+	}
 	_dirtyRects.merge();
 	bool fullScreen;
 	bool wanted = layoutWanted(fullScreen);
@@ -195,7 +247,7 @@ void Screen::update() {
 	_dirtyRects.clear();
 }
 
-void Screen::composeFrame() {
+void Screen::buildComp() {
 	// Keep a copy of the screen without dialogs, to fill in under them
 	if (_overlays.empty()) {
 		_baseCache.blitFrom(*this);
@@ -206,6 +258,10 @@ void Screen::composeFrame() {
 		for (const Common::Rect &r : _overlays)
 			_comp.blitFrom(_baseCache, r, Common::Point(r.left, r.top));
 	}
+}
+
+void Screen::composeFrame() {
+	buildComp();
 
 	_frame.blitFrom(_hud);
 
@@ -361,6 +417,21 @@ void Screen::drawBorderPieces() {
 }
 
 Common::Point Screen::mapMouse(const Common::Point &pt) const {
+	if (_hires) {
+		switch (_hiMode) {
+		case HM_CLASSIC:
+			return Common::Point((pt.x - (HI_WIDTH - SCREEN_WIDTH * 3) / 2) / 3 - (pt.x < (HI_WIDTH - SCREEN_WIDTH * 3) / 2 ? 1 : 0),
+				(pt.y - (HI_HEIGHT - SCREEN_HEIGHT * 3) / 2) / 3 - (pt.y < (HI_HEIGHT - SCREEN_HEIGHT * 3) / 2 ? 1 : 0));
+		case HM_LEGACY:
+			return mapMouseLegacy(Common::Point(pt.x / 2, pt.y / 2));
+		default:
+			return hudMouseToGame(pt);
+		}
+	}
+	return mapMouseLegacy(pt);
+}
+
+Common::Point Screen::mapMouseLegacy(const Common::Point &pt) const {
 	if (!_layoutActive)
 		return pt - Common::Point(GAME_X, GAME_Y);
 
@@ -399,8 +470,24 @@ Common::Point Screen::mapMouse(const Common::Point &pt) const {
 	return Common::Point(-100, -100);
 }
 
-bool Screen::hudButtonAt(const Common::Point &pt, Common::KeyState &key) const {
-	if (!_layoutActive || !_overlays.empty())
+bool Screen::hudButtonAt(const Common::Point &ptIn, Common::KeyState &key) const {
+	if (_hires && _hiMode == HM_HUD) {
+		if (!_overlays.empty())
+			return false;
+		for (const HiButton &b : _hiButtons) {
+			if (b._disabled || b._key == Common::KEYCODE_INVALID)
+				continue;
+			bool hit = b._r ? ((ptIn.x - b._cx) * (ptIn.x - b._cx) + (ptIn.y - b._cy) * (ptIn.y - b._cy) <= b._r * b._r)
+				: b._rect.contains(ptIn);
+			if (hit) {
+				key = Common::KeyState(b._key, b._ascii, b._flags);
+				return true;
+			}
+		}
+		return false;
+	}
+	const Common::Point pt = _hires ? Common::Point(ptIn.x / 2, ptIn.y / 2) : ptIn;
+	if (!_layoutActive || !_overlays.empty() || (_hires && _hiMode != HM_LEGACY))
 		return false;
 	for (int i = 0; i < HUD_BUTTONS; ++i) {
 		if (hudButtonRect(i).contains(pt)) {
@@ -427,7 +514,7 @@ byte Screen::nearestColor(const byte *pal, int r, int g, int b) const {
 
 void Screen::refreshArtPalette() {
 	byte pal[PALETTE_SIZE];
-	g_system->getPaletteManager()->grabPalette(pal, 0, PALETTE_COUNT);
+	grabGamePalette(pal);
 	if (!memcmp(pal, _artPal, PALETTE_SIZE) && !_artColors.empty())
 		return;
 	memcpy(_artPal, pal, PALETTE_SIZE);
@@ -2001,7 +2088,7 @@ void Screen::updatePalette() {
 }
 
 void Screen::updatePalette(const byte *pal, int start, int count16) {
-	g_system->getPaletteManager()->setPalette(pal, start, count16 * 16);
+	setGamePalette(pal, start, count16 * 16);
 }
 
 void Screen::saveBackground(int slot) {

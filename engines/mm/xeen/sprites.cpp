@@ -51,5 +51,36 @@ void SpriteResource::draw(int windowIndex, int frame) {
 	draw((*g_vm->_windows)[windowIndex], frame, Common::Point());
 }
 
+bool SpriteResource::measure(int frame, const Common::Point &destPos, uint flags, int scale, Common::Rect &bounds) {
+	// The frame is drawn twice onto different backgrounds, so that any colour
+	// that the sprite uses (including the background colour) shows up
+	const uint drawFlags = flags & ~(SPRFLAG_MODE_MASK | SPRFLAG_SCENE_CLIPPED | SPRFLAG_BOTTOM_CLIPPED | SPRFLAG_RESIZE);
+	Shared::Xeen::XSurface surface(SCREEN_WIDTH, SCREEN_HEIGHT);
+	bounds = Common::Rect();
+	bool found = false;
+
+	for (int pass = 0; pass < 2; ++pass) {
+		const byte bg = pass ? 255 : 0;
+		memset(surface.getPixels(), bg, SCREEN_WIDTH * SCREEN_HEIGHT);
+		Shared::Xeen::SpriteResource::draw(surface, frame, destPos, Common::Rect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT),
+			drawFlags, scale);
+
+		for (int y = 0; y < SCREEN_HEIGHT; ++y) {
+			const byte *line = (const byte *)surface.getBasePtr(0, y);
+			for (int x = 0; x < SCREEN_WIDTH; ++x) {
+				if (line[x] == bg)
+					continue;
+				Common::Rect px(x, y, x + 1, y + 1);
+				if (found)
+					bounds.extend(px);
+				else
+					bounds = px;
+				found = true;
+			}
+		}
+	}
+	return found;
+}
+
 } // End of namespace Xeen
 } // End of namespace MM

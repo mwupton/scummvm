@@ -427,6 +427,12 @@ private:
 	int _sidePictures;
 	int _sideObjects;
 	int _sideMonsters;
+public:
+	/**
+	 * Returns which CC file the monsters of the loaded map come from (0 XEEN.CC, 1 DARK.CC)
+	 */
+	int sideMonsters() const { return _sideMonsters; }
+private:
 	int _mazeDataIndex;
 
 	/**

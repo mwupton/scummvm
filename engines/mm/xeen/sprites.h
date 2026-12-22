@@ -116,6 +116,12 @@ public:
 	 */
 	void draw(int windowIndex, int frame, const Common::Point &destPos,
 		uint flags = 0, int scale = 0);
+
+	/**
+	 * Works out the area of the original screen that a frame covers when drawn,
+	 * without drawing it anywhere. Returns false if nothing would be drawn
+	 */
+	bool measure(int frame, const Common::Point &destPos, uint flags, int scale, Common::Rect &bounds);
 };
 
 using namespace MM::Shared;

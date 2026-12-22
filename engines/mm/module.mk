@@ -345,6 +345,8 @@ MODULE_OBJS += \
 	xeen/patcher.o \
 	xeen/resources.o \
 	xeen/saves.o \
+	xeen/hires.o \
+	xeen/hud_hires.o \
 	xeen/screen.o \
 	xeen/scripts.o \
 	xeen/spells.o \

@@ -42,6 +42,12 @@ enum {
 	SCALE_MASK = 0x7FFF, SCALE_ENLARGE = 0x8000
 };
 
+/**
+ * Gives the current 8-bit game palette. Set by the engine when the screen is not
+ * an 8-bit one, since the backend cannot then be asked for it
+ */
+extern void (*g_paletteGrabber)(byte *pal);
+
 enum SpriteFlags {
 	SPRFLAG_MODE_MASK = 0xF00, SPRFLAG_DRAWER1 = 0x100, SPRFLAG_DRAWER2 = 0x200,
 	SPRFLAG_DRAWER3 = 0x300, SPRFLAG_DRAWER4 = 0x400, SPRFLAG_DRAWER5 = 0x500, SPRFLAG_DRAWER6 = 0x600,

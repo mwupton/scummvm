@@ -1,0 +1,944 @@
+/* ScummVM - Graphic Adventure Engine
+ *
+ * ScummVM is the legal property of its developers, whose names
+ * are too numerous to list here. Please refer to the COPYRIGHT
+ * file distributed with this source distribution.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ *
+ */
+
+// The true colour 1280x720 display: composes the game screen, the redrawn
+// monsters and the redrawn interface from the art pack
+
+#include "common/config-manager.h"
+#include "common/system.h"
+#include "common/tokenizer.h"
+#include "mm/xeen/screen.h"
+#include "mm/xeen/resources.h"
+#include "mm/xeen/window.h"
+#include "mm/xeen/xeen.h"
+#include "mm/xeen/spells.h"
+
+namespace MM {
+namespace Xeen {
+
+namespace {
+
+const int FACE_X[6] = { 10, 45, 81, 117, 153, 189 };
+const int FACE_Y = 150;
+
+// Source of the logo in the original screen, which a click on the logo area stands for
+const Common::Rect LOGO_SRC_AREA(233, 4, 315, 70);
+
+// Kinds of round buttons, as in the pack's layout.txt
+enum { K_CAST, K_BASH, K_SHOOT, K_REST, K_MAP, K_TIME, K_BOOK, K_X, K_HELP, K_FIGHT, K_BLOCK, K_RUN,
+	K_USE, K_QUICK, K_UP, K_DOWN, K_LEFT, K_RIGHT, K_TURN_L, K_TURN_R };
+
+struct RoundDef {
+	const char *_slot;
+	int _kind;
+	Common::KeyCode _key;
+	uint16 _ascii;
+	const char *_label;
+};
+
+const RoundDef STANDARD_BUTTONS[] = {
+	{ "act0", K_CAST, Common::KEYCODE_c, 'c', "Cast" },
+	{ "act1", K_BASH, Common::KEYCODE_b, 'b', "Bash" },
+	{ "act2", K_SHOOT, Common::KEYCODE_f, 'f', "Shoot" },
+	{ "act3", K_REST, Common::KEYCODE_r, 'r', "Rest" },
+	{ "act4", K_X, Common::KEYCODE_p, 'p', "Dismiss" },
+	{ "act5", K_MAP, Common::KEYCODE_m, 'm', "Map" },
+	{ "act6", K_TIME, Common::KEYCODE_v, 'v', "Quests" },
+	{ "act7", K_BOOK, Common::KEYCODE_i, 'i', "Info" },
+	{ "act8", K_HELP, Common::KEYCODE_h, 'h', "Help" }
+};
+
+const RoundDef COMBAT_BUTTONS[] = {
+	{ "act0", K_FIGHT, Common::KEYCODE_a, 'a', "Attack" },
+	{ "act1", K_CAST, Common::KEYCODE_c, 'c', "Cast" },
+	{ "act2", K_BLOCK, Common::KEYCODE_b, 'b', "Block" },
+	{ "act3", K_QUICK, Common::KEYCODE_f, 'f', "Quick" },
+	{ "act4", K_RUN, Common::KEYCODE_r, 'r', "Run" },
+	{ "act5", K_USE, Common::KEYCODE_u, 'u', "Use" },
+	{ "act6", K_TIME, Common::KEYCODE_o, 'o', "Options" },
+	{ "act7", K_BOOK, Common::KEYCODE_i, 'i', "Info" }
+};
+
+const RoundDef MOVE_BUTTONS[] = {
+	{ "b_up", K_UP, Common::KEYCODE_w, 'w', nullptr },
+	{ "b_down", K_DOWN, Common::KEYCODE_s, 's', nullptr },
+	{ "b_left", K_LEFT, Common::KEYCODE_a, 'a', nullptr },
+	{ "b_right", K_RIGHT, Common::KEYCODE_d, 'd', nullptr },
+	{ "b_turn_l", K_TURN_L, Common::KEYCODE_q, 'q', nullptr },
+	{ "b_turn_r", K_TURN_R, Common::KEYCODE_e, 'e', nullptr }
+};
+
+struct WideDef {
+	const char *_label;
+	const char *_hotkey;
+	Common::KeyCode _key;
+	uint16 _ascii;
+	byte _flags;
+};
+
+const WideDef WIDE_BUTTONS[6] = {
+	{ "Record", "Shift+Z", Common::KEYCODE_z, 'Z', Common::KBD_SHIFT },
+	{ "Cast", "Z", Common::KEYCODE_z, 'z', 0 },
+	{ "Journal", "J", Common::KEYCODE_j, 'j', 0 },
+	{ "Save", "F7", Common::KEYCODE_F7, 0, 0 },
+	{ "Load", "F8", Common::KEYCODE_F8, 0, 0 },
+	{ "Teleport", "T", Common::KEYCODE_t, 't', 0 }
+};
+
+const int GOLD_R = 255, GOLD_G = 226, GOLD_B = 140;
+const int TXT_R = 238, TXT_G = 226, TXT_B = 200;
+const int DIM_R = 160, DIM_G = 160, DIM_B = 175;
+
+// SCALE_TABLE of the sprite drawer: the share of lines and columns kept at each scale
+int scaleSixteenths(int scale) {
+	static const uint16 TABLE[16] = {
+		0xFFFF, 0xFFEF, 0xEFEF, 0xEFEE, 0xEEEE, 0xEEAE, 0xAEAE, 0xAEAA,
+		0xAAAA, 0xAA8A, 0x8A8A, 0x8A88, 0x8888, 0x8880, 0x8080, 0x8000
+	};
+	uint16 v = TABLE[scale & 15];
+	int n = 0;
+	for (; v; v >>= 1)
+		n += v & 1;
+	return n;
+}
+
+inline uint32 monsterKey(const MazeMonster *m) {
+	return (uint32)((uintptr)m >> 3);
+}
+
+} // End of anonymous namespace
+
+/*------------------------------------------------------------------------*/
+
+void Screen::loadHiLayout() {
+	if (_hiLayoutLoaded)
+		return;
+	_hiLayoutLoaded = true;
+	_hiHudOk = false;
+	if (!_art.hasPack())
+		return;
+
+	Common::StringArray lines;
+	if (!_art.readLines("ui/layout.txt", lines))
+		return;
+	for (const Common::String &line : lines) {
+		if (line.empty() || line[0] == '#')
+			continue;
+		Common::StringTokenizer tok(line, " ");
+		Common::StringArray parts;
+		while (!tok.empty())
+			parts.push_back(tok.nextToken());
+		if (parts[0] == "kinds") {
+			_hiKinds.clear();
+			for (uint i = 1; i < parts.size(); ++i)
+				_hiKinds.push_back(parts[i]);
+		} else if (parts[0] == "mini") {
+			_hiMini.clear();
+			for (uint i = 1; i < parts.size(); ++i)
+				_hiMini.push_back(parts[i]);
+		} else if (parts.size() >= 5) {
+			int a = atoi(parts[1].c_str()), b = atoi(parts[2].c_str());
+			int c = atoi(parts[3].c_str()), d = atoi(parts[4].c_str());
+			if (parts[0].hasPrefix("act") || parts[0].hasPrefix("b_"))
+				_hiLayout[parts[0]] = Common::Rect(a, b, a + c, b + 1);	// centre and radius
+			else
+				_hiLayout[parts[0]] = Common::Rect(a, b, a + c, b + d);
+		}
+	}
+
+	_hiHudOk = _hiLayout.contains("view") && _hiLayout.contains("party0") && _hiLayout.contains("info")
+		&& _art.image("ui/hud_bg.png") && _art.image("ui/buttons.png") && _art.image("ui/wide.png")
+		&& _art.font("b13") && _art.font("r11") && _art.font("b15") && _art.font("b11");
+}
+
+Common::Rect Screen::hiRect(const char *name) const {
+	if (_hiLayout.contains(name))
+		return _hiLayout[name];
+	return Common::Rect();
+}
+
+bool Screen::legacyOverlayActive() const {
+	return _hudJournalActive || _hudTeleportActive || _boostActive || _hudSpellCaster || _hudItemCharacter
+		|| _hudCharacter || _hudMapActive;
+}
+
+void Screen::setMouse(const Common::Point &pt, int button) {
+	_mouse = pt;
+	if (button >= 0)
+		_mouseDown = button != 0;
+}
+
+void Screen::noteKey(const Common::KeyState &key) {
+	if (!_hires)
+		return;
+	const uint32 now = g_system->getMillis();
+	const byte mask = Common::KBD_SHIFT | Common::KBD_CTRL;
+	for (uint i = 0; i < _hiButtons.size() && i < 40; ++i) {
+		const HiButton &b = _hiButtons[i];
+		if (b._key == key.keycode && (b._flags & mask) == (key.flags & mask))
+			_flashUntil[i] = now + 250;
+	}
+}
+
+/*------------------------------------------------------------------------*/
+
+void Screen::updateHires() {
+	_dirtyRects.merge();
+	bool fullScreen;
+	const bool wanted = layoutWanted(fullScreen);
+	const uint32 now = g_system->getMillis();
+
+	HiMode mode = HM_CLASSIC;
+	if (wanted) {
+		loadHiLayout();
+		mode = (_hiHudOk && !legacyOverlayActive()) ? HM_HUD : HM_LEGACY;
+	}
+	const bool changed = mode != _hiMode || mode != _hiLastMode;
+	_hiMode = mode;
+
+	if (mode != HM_CLASSIC && !changed && now >= _hiLastDraw && now - _hiLastDraw < 20) {
+		_dirtyRects.clear();
+		return;
+	}
+	_hiLastDraw = now;
+	_hiLastMode = mode;
+
+	// Palette lookup of the current game screen
+	for (int i = 0; i < 256; ++i)
+		_palArgb[i] = 0xFF000000 | (_curPal[i * 3] << 16) | (_curPal[i * 3 + 1] << 8) | _curPal[i * 3 + 2];
+
+	switch (mode) {
+	case HM_CLASSIC:
+		if (_layoutActive)
+			_hudLastUpdate = 0;
+		_layoutActive = false;
+		renderClassic3x();
+		break;
+	case HM_LEGACY:
+		renderLegacy();
+		break;
+	default:
+		_layoutActive = true;
+		_hudLastUpdate = 0;
+		renderHud();
+		break;
+	}
+
+	g_system->copyRectToScreen(_out.getPixels(), _out.pitch, 0, 0, HI_WIDTH, HI_HEIGHT);
+	updateScreen();
+	_dirtyRects.clear();
+}
+
+void Screen::renderClassic3x() {
+	_out.fillRect(Common::Rect(0, 0, HI_WIDTH, HI_HEIGHT), 0xFF000000);
+	const int x0 = (HI_WIDTH - SCREEN_WIDTH * 3) / 2, y0 = (HI_HEIGHT - SCREEN_HEIGHT * 3) / 2;
+	for (int y = 0; y < SCREEN_HEIGHT; ++y) {
+		const byte *src = (const byte *)getBasePtr(0, y);
+		uint32 *d0 = (uint32 *)_out.getBasePtr(x0, y0 + y * 3);
+		for (int x = 0; x < SCREEN_WIDTH; ++x) {
+			const uint32 c = _palArgb[src[x]];
+			d0[x * 3] = d0[x * 3 + 1] = d0[x * 3 + 2] = c;
+		}
+		uint32 *d1 = (uint32 *)_out.getBasePtr(x0, y0 + y * 3 + 1);
+		uint32 *d2 = (uint32 *)_out.getBasePtr(x0, y0 + y * 3 + 2);
+		memcpy(d1, d0, SCREEN_WIDTH * 3 * 4);
+		memcpy(d2, d0, SCREEN_WIDTH * 3 * 4);
+	}
+}
+
+void Screen::renderLegacy() {
+	const uint32 now = g_system->getMillis();
+	if (!_layoutActive || now - _hudLastUpdate >= 100 || now < _hudLastUpdate) {
+		_hudLastUpdate = now;
+		_layoutActive = true;
+		drawHud();
+	}
+	composeFrame();
+
+	// The 640x360 interface at double size
+	for (int y = 0; y < BACKEND_HEIGHT; ++y) {
+		const byte *src = (const byte *)_frame.getBasePtr(0, y);
+		uint32 *d0 = (uint32 *)_out.getBasePtr(0, y * 2);
+		for (int x = 0; x < BACKEND_WIDTH; ++x)
+			d0[x * 2] = d0[x * 2 + 1] = _palArgb[src[x]];
+		memcpy(_out.getBasePtr(0, y * 2 + 1), d0, HI_WIDTH * 4);
+	}
+}
+
+/*------------------------------------------------------------------------*/
+
+int Screen::monsterSize(int scale16) const {
+	return _monsterScale * 720 / 100 * scale16 / 16;
+}
+
+void Screen::beginMonsters() {
+	if (!_hires)
+		return;
+	_prevMonsterDraws = _monsterDraws;
+	_monsterDraws.clear();
+}
+
+void Screen::endMonsters() {
+	if (!_hires)
+		return;
+	const uint32 now = g_system->getMillis();
+	for (const HiMonsterDraw &prev : _prevMonsterDraws) {
+		if (!prev._monster || prev._monster->_hp > 0)
+			continue;
+		bool still = false;
+		for (const HiMonsterDraw &d : _monsterDraws)
+			still |= d._monster == prev._monster;
+		for (const HiDyingMonster &dy : _dying)
+			still |= dy._draw._monster == prev._monster;
+		if (still || !prev._set || prev._set->_count[HiMonsterSet::DEATH] == 0)
+			continue;
+
+		HiDyingMonster dying;
+		dying._draw = prev;
+		dying._start = now;
+		dying._partyPos = _vm->_party->_mazePosition;
+		dying._partyDir = (int)_vm->_party->_mazeDirection;
+		_dying.push_back(dying);
+	}
+	_prevMonsterDraws.clear();
+}
+
+bool Screen::recordMonster(Window &win, const DrawStruct &item, const Common::Point &pt) {
+	if (!_hires || !item._monster || !item._monster->_monsterData || !_art.hasPack())
+		return false;
+	// Without the redrawn interface the original screen is shown as it was
+	const MazeMonster &m = *item._monster;
+	const MonsterStruct &md = *m._monsterData;
+	const int cc = (m._spriteId == 91 && _vm->getGameID() == GType_WorldOfXeen) ? 0 : _vm->_map->sideMonsters();
+	HiMonsterSet *set = _art.monsterSet(cc, md._imageNumber, m._spriteId);
+	if (!set)
+		return false;
+
+	// Where the original sprite stands: the first idle frame at the same place
+	// and scale gives a position that doesn't jump between animation frames
+	Common::Rect box;
+	SpriteResource *sprites = m._sprites ? m._sprites : item._sprites;
+	if (!sprites || !sprites->measure(0, pt, item._flags, item._scale, box)) {
+		if (!item._sprites || !item._sprites->measure(item._frame, pt, item._flags, item._scale, box))
+			return true;
+	}
+
+	HiMonsterDraw d;
+	d._monster = &m;
+	d._set = set;
+	d._cx = (box.left + box.right) / 2;
+	d._feetY = box.bottom;
+	d._scale16 = scaleSixteenths(item._scale);
+	d._flip = (item._flags & SPRFLAG_HORIZ_FLIPPED) ? 1 : 0;
+	d._effect = m._effect2 ? ((item._flags & SPRFLAG_MODE_MASK) >> 8) | ((m._effect3 & 7) << 4) : 0;
+	d._frame = item._frame;
+	_monsterDraws.push_back(d);
+	return true;
+}
+
+void Screen::monsterPose(const HiMonsterDraw &d, uint32 now, int &kind, int &frame) {
+	HiMonsterAnim &st = _anims[monsterKey(d._monster)];
+	const int g = d._monster->_frame;
+	const HiMonsterSet &set = *d._set;
+
+	if (g != st._lastGame) {
+		if (g >= 8 && g <= 10 && (st._lastGame < 8 || st._lastGame == 11)) {
+			st._kind = HiMonsterSet::ATTACK;
+			st._start = now;
+		} else if (g == 11) {
+			st._kind = HiMonsterSet::HIT;
+			st._start = now;
+		}
+		st._lastGame = g;
+	}
+
+	kind = HiMonsterSet::IDLE;
+	frame = 0;
+	if (st._kind == HiMonsterSet::ATTACK || st._kind == HiMonsterSet::HIT) {
+		const int n = set._count[st._kind];
+		const int idx = n ? (int)((now - st._start) / 70) : 0;
+		if (n && idx < n) {
+			kind = st._kind;
+			frame = idx;
+			return;
+		}
+		if (n && st._kind == HiMonsterSet::HIT && g == 11) {
+			// Stays hurt while the game still shows the hit
+			kind = st._kind;
+			frame = n - 1;
+			return;
+		}
+		st._kind = HiMonsterSet::IDLE;
+	}
+
+	const int n = MAX(set._count[HiMonsterSet::IDLE], 1);
+	const uint32 phase = (monsterKey(d._monster) * 37) % 1000;
+	frame = ((now + phase) / 90) % n;
+}
+
+void Screen::drawMonster(const HiMonsterDraw &d, int kind, int frame, const Common::Rect &view) {
+	const HiImage *img = _art.monsterFrame(d._set, kind, frame);
+	if (!img)
+		return;
+	const int size = monsterSize(d._scale16);
+	if (size < 4)
+		return;
+	const int cx = view.left + (d._cx - HUD_VIEW_SRC.left) * 4;
+	const int feet = view.top + (d._feetY - HUD_VIEW_SRC.top) * 4;
+	const int left = cx - size / 2;
+	const int top = feet - size * 680 / 720;
+
+	HiDrawParams p;
+	p._flip = d._flip != 0;
+
+	// Farther monsters fade towards the colour of their surroundings
+	p._haze = (16 - d._scale16) * 8;
+	if (p._haze) {
+		int sr = 0, sg = 0, sb = 0, n = 0;
+		const int px[6] = { left + size / 4, left + size * 3 / 4, cx, left + size / 4, left + size * 3 / 4, cx };
+		const int py[6] = { feet - 2, feet - 2, feet + 6, feet - size / 2, feet - size / 2, feet - size * 3 / 4 };
+		for (int i = 0; i < 6; ++i) {
+			if (!view.contains(px[i], py[i]))
+				continue;
+			const uint32 c = *(const uint32 *)_out.getBasePtr(px[i], py[i]);
+			sr += (c >> 16) & 255;
+			sg += (c >> 8) & 255;
+			sb += c & 255;
+			++n;
+		}
+		if (n) {
+			p._fogR = sr / n;
+			p._fogG = sg / n;
+			p._fogB = sb / n;
+		} else {
+			p._haze = 0;
+		}
+	}
+
+	// The original effects: flashing, ghostly (see-through) and so on
+	if (d._effect) {
+		const int mode = d._effect & 15, level = (d._effect >> 4) & 7;
+		switch (mode) {
+		case 1:
+		case 6:
+			p._add = 30 + level * 12;
+			break;
+		case 3:
+		case 4:
+		case 5:
+			p._alpha = 120 + level * 20;
+			break;
+		default:
+			break;
+		}
+	}
+
+	HiRes::drawScaled(_out, *img, left, top, size, p, view);
+}
+
+void Screen::hudMonsters(const Common::Rect &view, uint32 now) {
+	// Monsters that are dying first: they lie on the floor
+	for (int i = (int)_dying.size() - 1; i >= 0; --i) {
+		HiDyingMonster &dy = _dying[i];
+		const int n = dy._draw._set->_count[HiMonsterSet::DEATH];
+		const int idx = (int)((now - dy._start) / 80);
+		if (idx >= n || dy._partyPos != _vm->_party->_mazePosition || dy._partyDir != (int)_vm->_party->_mazeDirection) {
+			_dying.remove_at(i);
+			continue;
+		}
+		drawMonster(dy._draw, HiMonsterSet::DEATH, idx, view);
+	}
+
+	for (const HiMonsterDraw &d : _monsterDraws) {
+		int kind, frame;
+		monsterPose(d, now, kind, frame);
+		drawMonster(d, kind, frame, view);
+	}
+}
+
+/*------------------------------------------------------------------------*/
+
+void Screen::hudView(const Common::Rect &view) {
+	const Common::Rect src = HUD_VIEW_SRC;
+	const int w = src.width();
+	uint32 row[256];
+	for (int y = 0; y < view.height(); ++y) {
+		const byte *s = (const byte *)_comp.getBasePtr(src.left, src.top + y / 4);
+		if (y % 4 == 0) {
+			for (int x = 0; x < w; ++x)
+				row[x] = _palArgb[s[x]];
+		}
+		uint32 *d = (uint32 *)_out.getBasePtr(view.left, view.top + y);
+		if (y % 4 == 0) {
+			for (int x = 0; x < w; ++x)
+				d[x * 4] = d[x * 4 + 1] = d[x * 4 + 2] = d[x * 4 + 3] = row[x];
+		} else {
+			memcpy(d, _out.getBasePtr(view.left, view.top + (y & ~3)), w * 4 * 4);
+		}
+	}
+}
+
+void Screen::hudOverlays(const Common::Rect &view) {
+	if (_overlays.empty())
+		return;
+	Common::Rect box = _overlays[0];
+	for (const Common::Rect &r : _overlays)
+		box.extend(r);
+	const int scale = 3;
+	int ox = view.left + view.width() / 2 - (box.left + box.right) * scale / 2;
+	int oy = view.top + view.height() / 2 - (box.top + box.bottom) * scale / 2;
+	ox = CLIP(ox, 4, HI_WIDTH - 4 - box.right * scale);
+	oy = CLIP(oy, 4, HI_HEIGHT - 4 - box.bottom * scale);
+	_ovlOrigin = Common::Point(ox, oy);
+
+	for (const Common::Rect &r : _overlays) {
+		const Common::Rect dest(ox + r.left * scale, oy + r.top * scale, ox + r.right * scale, oy + r.bottom * scale);
+		HiRes::fillRect(_out, Common::Rect(dest.left + 6, dest.top + 8, dest.right + 6, dest.bottom + 8), 0, 0, 0, 120);
+		for (int y = 0; y < r.height(); ++y) {
+			const byte *s = (const byte *)getBasePtr(r.left, r.top + y);
+			for (int sy = 0; sy < scale; ++sy) {
+				uint32 *d = (uint32 *)_out.getBasePtr(dest.left, dest.top + y * scale + sy);
+				for (int x = 0; x < r.width(); ++x) {
+					const uint32 c = _palArgb[s[x]];
+					for (int sx = 0; sx < scale; ++sx)
+						d[x * scale + sx] = c;
+				}
+			}
+		}
+		HiRes::frameRect(_out, dest.findIntersectingRect(Common::Rect(0, 0, HI_WIDTH, HI_HEIGHT)), GOLD_R, GOLD_G, GOLD_B, 255, 2);
+	}
+}
+
+Common::Point Screen::hudMouseToGame(const Common::Point &pt) const {
+	for (int i = (int)_overlays.size() - 1; i >= 0; --i) {
+		const Common::Rect &r = _overlays[i];
+		const Common::Rect dest(_ovlOrigin.x + r.left * 3, _ovlOrigin.y + r.top * 3,
+			_ovlOrigin.x + r.right * 3, _ovlOrigin.y + r.bottom * 3);
+		if (dest.contains(pt))
+			return Common::Point((pt.x - _ovlOrigin.x) / 3, (pt.y - _ovlOrigin.y) / 3);
+	}
+
+	const Common::Rect view = hiRect("view");
+	if (view.contains(pt))
+		return Common::Point(HUD_VIEW_SRC.left + (pt.x - view.left) / 4, HUD_VIEW_SRC.top + (pt.y - view.top) / 4);
+
+	if (_vm->_party) {
+		for (uint i = 0; i < _vm->_party->_activeParty.size() && i < 6; ++i) {
+			if (hiRect(Common::String::format("party%d", i).c_str()).contains(pt))
+				return Common::Point(FACE_X[i] + 16, FACE_Y + 16);
+		}
+	}
+	if (hiRect("logo").contains(pt))
+		return Common::Point((LOGO_SRC_AREA.left + LOGO_SRC_AREA.right) / 2, (LOGO_SRC_AREA.top + LOGO_SRC_AREA.bottom) / 2);
+	return Common::Point(-100, -100);
+}
+
+/*------------------------------------------------------------------------*/
+
+void Screen::hudBar(int x, int y, int w, int fillRow, int val, int maxVal, const Common::String &text) {
+	const HiImage *bars = _art.image("ui/bars.png");
+	if (!bars)
+		return;
+	// 3-slice: caps of 6 pixels, the middle stretched
+	auto slice = [&](int srcY, int h, int dx, int width, int capW) {
+		const int mid = 32 - 2 * capW;
+		HiRes::blitCell(_out, *bars, Common::Rect(0, srcY, capW, srcY + h), dx, y + (srcY ? 2 : 0));
+		for (int xx = 0; xx < width - 2 * capW; ++xx)
+			HiRes::blitCell(_out, *bars, Common::Rect(capW + (xx % mid), srcY, capW + (xx % mid) + 1, srcY + h), dx + capW + xx, y + (srcY ? 2 : 0));
+		HiRes::blitCell(_out, *bars, Common::Rect(32 - capW, srcY, 32, srcY + h), dx + width - capW, y + (srcY ? 2 : 0));
+	};
+	slice(0, 13, x, w, 6);
+	if (maxVal > 0 && val > 0) {
+		const int fw = MAX(8, (w - 4) * MIN(val, maxVal) / maxVal);
+		slice(13 + fillRow * 9, 9, x + 2, fw, 4);
+	}
+	if (!text.empty())
+		HiRes::drawTextCentered(_out, hf("b11"), x + w / 2, y - 1, text, 255, 255, 255);
+}
+
+void Screen::hudDot(int cx, int cy, int r, int cr, int cg, int cb) {
+	for (int y = -r - 1; y <= r + 1; ++y) {
+		for (int x = -r - 1; x <= r + 1; ++x) {
+			const float dist = sqrtf((float)(x * x + y * y));
+			const float cov = CLIP(r + 0.5f - dist, 0.0f, 1.0f);
+			if (cov <= 0)
+				continue;
+			// Lighter towards the top left
+			const float shade = 1.0f + 0.35f * CLIP(-(x + y) / (float)(2 * r), -1.0f, 1.0f);
+			HiRes::fillRect(_out, Common::Rect(cx + x, cy + y, cx + x + 1, cy + y + 1),
+				CLIP((int)(cr * shade), 0, 255), CLIP((int)(cg * shade), 0, 255), CLIP((int)(cb * shade), 0, 255), (int)(cov * 255));
+		}
+	}
+}
+
+void Screen::hudElement(int x, int y, int elem) {
+	// Element order of the game: fire, electricity, cold, poison, energy, magic, physical
+	static const char *const NAMES[7] = { "flame", "bolt", "frost", "acid", "energy", "magic", "phys" };
+	const HiImage *mini = _art.image("ui/mini.png");
+	if (!mini)
+		return;
+	for (uint i = 0; i < _hiMini.size(); ++i) {
+		if (_hiMini[i] == NAMES[CLIP(elem, 0, 6)]) {
+			HiRes::blitCell(_out, *mini, Common::Rect(i * 16, 0, i * 16 + 16, 16), x, y);
+			return;
+		}
+	}
+}
+
+void Screen::hudParty() {
+	Party &party = *_vm->_party;
+	const HiFont *fName = hf("b13"), *fSmall = hf("r11"), *fKey = hf("r10");
+	Combat &combat = *_vm->_combat;
+	const int hilite = _vm->_interface->getHighlightedChar();
+	const int acting = (hilite >= 0 && combat._whosTurn == hilite) ? hilite : -1;
+
+	for (uint i = 0; i < party._activeParty.size() && i < 6; ++i) {
+		Character &c = party._activeParty[i];
+		const Common::Rect row = hiRect(Common::String::format("party%d", i).c_str());
+		if (row.isEmpty())
+			continue;
+
+		// Face from the original screen, enlarged. Redrawn portraits take its place later
+		const int px = row.left + 7, py = row.top + 7;
+		for (int y = 0; y < 32; ++y) {
+			const byte *s = (const byte *)_comp.getBasePtr(FACE_X[i], FACE_Y + y);
+			for (int sy = 0; sy < 2; ++sy) {
+				uint32 *d = (uint32 *)_out.getBasePtr(px, py + y * 2 + sy);
+				for (int x = 0; x < 32; ++x)
+					d[x * 2] = d[x * 2 + 1] = _palArgb[s[x]];
+			}
+		}
+
+		if ((int)i == acting) {
+			HiRes::frameRect(_out, Common::Rect(row.left - 1, row.top - 1, row.right + 1, row.bottom + 1), 255, 236, 150, 255, 3);
+		}
+
+		const int tx = row.left + 78;
+		HiRes::drawText(_out, fName, tx, row.top + 5, HiRes::fitText(fName, c._name, row.width() - 78 - 26), GOLD_R, GOLD_G, GOLD_B);
+		HiRes::drawTextRight(_out, fKey, row.right - 8, row.top + 8, Common::String::format("F%d", i + 1), DIM_R, DIM_G, DIM_B);
+
+		Condition cond = c.worstCondition();
+		Common::String status = cond == NO_CONDITION ? Res.CLASS_NAMES[c._class] :
+			(c._sex == FEMALE ? Res.CONDITION_NAMES_F[cond] : Res.CONDITION_NAMES_M[cond]);
+		const Common::String level = Common::String::format("Lv %u", c.getCurrentLevel());
+		const int levelW = HiRes::textWidth(fSmall, level);
+		HiRes::drawText(_out, fSmall, tx, row.top + 23, HiRes::fitText(fSmall, status, row.width() - 78 - levelW - 14),
+			cond == NO_CONDITION ? 200 : 255, cond == NO_CONDITION ? 190 : 120, cond == NO_CONDITION ? 165 : 110);
+		const bool canTrain = c.experienceToNextLevel() == 0;
+		HiRes::drawTextRight(_out, fSmall, row.right - 8, row.top + 23, level, canTrain ? 130 : 200, canTrain ? 190 : 190, canTrain ? 255 : 165);
+
+		const int maxHp = c.getMaxHP(), maxSp = c.getMaxSP();
+		const int barW = row.width() - 78 - 8;
+		hudBar(tx, row.top + 40, barW, 0, c._currentHp, maxHp, Common::String::format("%d/%d", c._currentHp, maxHp));
+		hudBar(tx, row.top + 58, barW, 1, c._currentSp, maxSp, Common::String::format("%d/%d", c._currentSp, maxSp));
+	}
+}
+
+void Screen::hudInfo() {
+	Party &party = *_vm->_party;
+	const Common::Rect r = hiRect("info");
+	const HiFont *f15 = hf("b15"), *f13 = hf("b13"), *f12 = hf("r12"), *f11 = hf("r11");
+	const int x = r.left + 12, right = r.right - 12, tw = r.width() - 24;
+	int y = r.top + 10;
+
+	static const char *const DIRS[4] = { "North", "East", "South", "West" };
+	HiRes::drawText(_out, f15, x, y, HiRes::fitText(f15, _vm->_map->_mazeName, tw), GOLD_R, GOLD_G, GOLD_B);
+	y += 24;
+	HiRes::drawText(_out, f12, x, y, Common::String::format("%d, %d  %s", party._mazePosition.x, party._mazePosition.y,
+		DIRS[(int)party._mazeDirection & 3]), TXT_R, TXT_G, TXT_B);
+	y += 17;
+	const int mins = party._minutes, hour = (mins / 60) % 24;
+	HiRes::drawText(_out, f11, x, y, Common::String::format("Day %d   %d:%02d %s", party._day, hour % 12 ? hour % 12 : 12,
+		mins % 60, hour < 12 ? "am" : "pm"), DIM_R, DIM_G, DIM_B);
+	y += 20;
+
+	auto divider = [&](int yy) {
+		HiRes::fillRect(_out, Common::Rect(x - 2, yy, right + 2, yy + 1), 120, 84, 34, 255);
+	};
+	divider(y);
+	y += 10;
+
+	const HiImage *mini = _art.image("ui/mini.png");
+	const char *labels[3] = { "Gold", "Gems", "Food" };
+	const uint vals[3] = { party._gold, party._gems, party._food };
+	for (int i = 0; i < 3; ++i) {
+		if (mini)
+			HiRes::blitCell(_out, *mini, Common::Rect(i * 16, 0, i * 16 + 16, 16), x, y);
+		HiRes::drawText(_out, f12, x + 24, y + 1, labels[i], 200, 190, 170);
+		HiRes::drawTextRight(_out, f13, right, y, Common::String::format("%u", vals[i]), GOLD_R, GOLD_G, GOLD_B);
+		y += 22;
+	}
+	y += 2;
+	divider(y);
+	y += 8;
+
+	// The monster being fought, if any
+	Combat &combat = *_vm->_combat;
+	Map &map = *_vm->_map;
+	const MazeMonster *target = nullptr;
+	for (int idx = 0; idx < 3 && !target; ++idx) {
+		const int monsterIdx = combat._attackMonsters[idx];
+		if (monsterIdx < 0 || monsterIdx >= (int)map._mobData._monsters.size())
+			continue;
+		const MazeMonster &m = map._mobData._monsters[monsterIdx];
+		if (m._monsterData && (monsterIdx == combat._monster2Attack || !target))
+			target = &m;
+	}
+	const int targetTop = r.top + 226;
+
+	// Latest journal entry as the current lead
+	if (!party._journal.empty()) {
+		const JournalEntry &e = party._journal.back();
+		HiRes::drawText(_out, f13, x, y, "Latest clue", GOLD_R, GOLD_G, GOLD_B);
+		y += 19;
+		Common::Array<Common::String> lines;
+		// Word wrap with the pack font
+		const Common::String text = e._title.empty() ? e._text : e._title + ": " + e._text;
+		Common::String cur, word;
+		for (uint i = 0; i <= text.size(); ++i) {
+			const char ch = i < text.size() ? text[i] : ' ';
+			if (ch == ' ' || ch == '\n') {
+				if (!word.empty()) {
+					const Common::String test = cur.empty() ? word : cur + " " + word;
+					if (HiRes::textWidth(f11, test) > tw && !cur.empty()) {
+						lines.push_back(cur);
+						cur = word;
+					} else {
+						cur = test;
+					}
+					word.clear();
+				}
+			} else {
+				word += ch;
+			}
+		}
+		if (!cur.empty())
+			lines.push_back(cur);
+		const int limit = target ? targetTop - 6 : r.bottom - 14;
+		for (uint i = 0; i < lines.size() && y + 14 <= limit; ++i, y += 14)
+			HiRes::drawText(_out, f11, x, y, lines[i], TXT_R, TXT_G, TXT_B);
+	}
+
+	if (target) {
+		const MonsterStruct &md = *target->_monsterData;
+		y = targetTop;
+		divider(y - 4);
+		HiRes::drawText(_out, f13, x, y, "Target", GOLD_R, GOLD_G, GOLD_B);
+		y += 18;
+		const bool hurt = target->_hp * 4 < md._hp;
+		HiRes::drawText(_out, f13, x, y, HiRes::fitText(f13, md._name, tw - 70), hurt ? 255 : 160, hurt ? 150 : 230, hurt ? 130 : 140);
+		HiRes::drawTextRight(_out, f11, right, y + 2, Common::String::format("AC %d", md._armorClass), TXT_R, TXT_G, TXT_B);
+		y += 19;
+		hudBar(x, y, tw, 2, target->_hp, md._hp, Common::String::format("%d / %d", target->_hp, md._hp));
+		y += 18;
+		HiRes::drawText(_out, f11, x, y, Common::String::format("Speed %d   XP %d", md._speed, md._experience), DIM_R, DIM_G, DIM_B);
+		y += 16;
+
+		static const int ATTACK_ICON[7] = { 6, 5, 0, 1, 2, 3, 4 };
+		static const char *const ATTACK_NAME[7] = { "Physical", "Magic", "Fire", "Electric", "Cold", "Poison", "Energy" };
+		static const char *const SPECIAL_NAME[23] = { "", "Magic", "Fire", "Electric", "Cold", "Poison",
+			"Energy", "Disease", "Insanity", "Sleep", "Curse item", "Love", "Drain SP", "Curse", "Paralyze",
+			"Knock out", "Confusion", "Break weapon", "Weakness", "Eradicate", "Aging", "Death", "Stone" };
+		const int attack = CLIP((int)md._attackType, 0, 6);
+		const int strikes = MAX(md._strikes, 1);
+		const int maxDamage = strikes * MAX(md._dmgPerStrike, 1);
+		hudElement(x, y - 1, ATTACK_ICON[attack]);
+		Common::String attackText = Common::String::format("%s %s", ATTACK_NAME[attack],
+			maxDamage > strikes ? Common::String::format("%d-%d", strikes, maxDamage).c_str() : Common::String::format("%d", maxDamage).c_str());
+		if (md._numberOfAttacks > 1)
+			attackText += Common::String::format(" x%d", md._numberOfAttacks);
+		HiRes::drawText(_out, f11, x + 22, y, HiRes::fitText(f11, attackText, tw - 22), TXT_R, TXT_G, TXT_B);
+		y += 16;
+		if (md._specialAttack > SA_NONE && md._specialAttack <= SA_STONE) {
+			HiRes::drawText(_out, f11, x, y, HiRes::fitText(f11, Common::String("+ ") + SPECIAL_NAME[md._specialAttack], tw), 255, 140, 120);
+			y += 16;
+		}
+		y += 2;
+		const int resist[7] = { md._fireResistance, md._electricityResistance, md._coldResistance,
+			md._poisonResistance, md._energyResistance, md._magicResistance, md._phsyicalResistance };
+		for (int i = 0; i < 7; ++i) {
+			const int cx = x + (i % 2) * (tw / 2), cy = y + (i / 2) * 19;
+			if (cy + 16 > r.bottom - 6)
+				break;
+			hudElement(cx, cy, i);
+			HiRes::drawText(_out, f11, cx + 22, cy + 1, Common::String::format("%d%%", resist[i]), TXT_R, TXT_G, TXT_B);
+		}
+	}
+}
+
+void Screen::hudEffects() {
+	Party &party = *_vm->_party;
+	const Common::Rect r = hiRect("effects");
+	const HiFont *f15 = hf("b15"), *f13 = hf("b13"), *f11 = hf("r11");
+	HiRes::drawText(_out, f15, r.left + 14, r.top + 10, "Active effects", GOLD_R, GOLD_G, GOLD_B);
+
+	struct Effect { const char *_name; int _value; int _cr, _cg, _cb; };
+	const Effect effects[] = {
+		{ "Light", party._lightCount, 255, 230, 120 }, { "Bless", party._blessed, 240, 200, 100 },
+		{ "Power Shield", party._powerShield, 255, 130, 100 }, { "Holy Bonus", party._holyBonus, 255, 245, 200 },
+		{ "Heroism", party._heroism, 230, 120, 120 }, { "Levitate", party._levitateCount, 170, 220, 255 },
+		{ "Walk on Water", party._walkOnWaterActive, 90, 170, 255 }, { "Wizard Eye", party._wizardEyeActive, 190, 140, 255 },
+		{ "Clairvoyance", party._clairvoyanceActive, 140, 230, 200 }
+	};
+	int y = r.top + 42, n = 0;
+	for (const Effect &e : effects) {
+		if (!e._value)
+			continue;
+		if (n < 6) {
+			hudDot(r.left + 24, y + 8, 6, e._cr, e._cg, e._cb);
+			HiRes::drawText(_out, f13, r.left + 40, y, e._name, TXT_R, TXT_G, TXT_B);
+			if (e._value > 1)
+				HiRes::drawTextRight(_out, f11, r.right - 14, y + 2, Common::String::format("%d", e._value), DIM_R, DIM_G, DIM_B);
+			y += 25;
+		}
+		++n;
+	}
+	if (!n)
+		HiRes::drawText(_out, f13, r.left + 24, y, "None", DIM_R, DIM_G, DIM_B);
+}
+
+void Screen::setupHudButtons() {
+	_hiButtons.clear();
+	const bool combat = _vm->_mode == MODE_COMBAT;
+	const bool playing = _vm->_mode == MODE_INTERACTIVE || combat;
+	const bool blocked = !_overlays.empty() || !playing;
+
+	auto addRound = [&](const RoundDef &def, bool enabled) {
+		const Common::Rect s = hiRect(def._slot);
+		HiButton b;
+		b._cx = s.left;
+		b._cy = s.top;
+		b._r = s.width();
+		b._rect = Common::Rect(b._cx - b._r, b._cy - b._r, b._cx + b._r + 1, b._cy + b._r + 1);
+		b._kind = def._kind;
+		b._key = def._key;
+		b._ascii = def._ascii;
+		b._label = def._label ? def._label : "";
+		b._disabled = !enabled || blocked;
+		_hiButtons.push_back(b);
+	};
+
+	if (combat) {
+		for (const RoundDef &d : COMBAT_BUTTONS)
+			addRound(d, true);
+	} else {
+		for (const RoundDef &d : STANDARD_BUTTONS)
+			addRound(d, true);
+	}
+	for (const RoundDef &d : MOVE_BUTTONS)
+		addRound(d, !combat);
+
+	Spells &spells = *_vm->_spells;
+	for (int i = 0; i < 6; ++i) {
+		HiButton b;
+		b._rect = hiRect(Common::String::format("wide%d", i).c_str());
+		b._kind = -1 - i;
+		b._key = WIDE_BUTTONS[i]._key;
+		b._ascii = WIDE_BUTTONS[i]._ascii;
+		b._flags = WIDE_BUTTONS[i]._flags;
+		b._label = WIDE_BUTTONS[i]._label;
+		b._hotkey = WIDE_BUTTONS[i]._hotkey;
+		b._disabled = blocked || combat;
+		if (i == 0 && spells._macroRecording) {
+			b._label = "Stop rec";
+			b._active = true;
+		} else if (i == 1) {
+			b._label = Common::String::format("Cast (%d)", (int)spells._macro.size());
+			if (spells._macro.empty())
+				b._disabled = true;
+		}
+		_hiButtons.push_back(b);
+	}
+}
+
+void Screen::hudButtons() {
+	setupHudButtons();
+	const HiImage *round = _art.image("ui/buttons.png");
+	const HiImage *wide = _art.image("ui/wide.png");
+	const HiImage *wideIcons = _art.image("ui/wide_icons.png");
+	const HiFont *f11 = hf("r11"), *f13 = hf("b13");
+	const uint32 now = g_system->getMillis();
+
+	for (uint i = 0; i < _hiButtons.size(); ++i) {
+		const HiButton &b = _hiButtons[i];
+		const bool over = !b._disabled && (b._r ? ((_mouse.x - b._cx) * (_mouse.x - b._cx) + (_mouse.y - b._cy) * (_mouse.y - b._cy) <= b._r * b._r)
+			: b._rect.contains(_mouse));
+		int state = 0;
+		if (b._disabled)
+			state = 4;
+		else if (over && _mouseDown)
+			state = 2;
+		else if (i < 40 && now < _flashUntil[i])
+			state = 3;
+		else if (b._active)
+			state = 3;
+		else if (over)
+			state = 1;
+
+		if (b._r) {
+			if (round && b._kind >= 0)
+				HiRes::blitCell(_out, *round, Common::Rect(b._kind * 64, state * 64, b._kind * 64 + 64, state * 64 + 64), b._cx - 32, b._cy - 32);
+			if (!b._label.empty())
+				HiRes::drawTextCentered(_out, f11, b._cx, b._cy + b._r + 3, b._label, state == 4 ? 110 : 200, state == 4 ? 105 : 190, state == 4 ? 100 : 170);
+		} else if (wide) {
+			HiRes::blitCell(_out, *wide, Common::Rect(0, state * 64, 216, state * 64 + 64), b._rect.left - 4, b._rect.top - 4);
+			const int idx = -1 - b._kind;
+			if (wideIcons && idx >= 0)
+				HiRes::blitCell(_out, *wideIcons, Common::Rect(idx * 20, 0, idx * 20 + 20, 20), b._rect.left + 10,
+					b._rect.top + (b._rect.height() - 20) / 2 + (state == 2 ? 1 : 0), state == 4 ? 110 : 256);
+			const int ty = b._rect.top + (b._rect.height() - 15) / 2 + (state == 2 ? 1 : 0);
+			const int tc = state == 4 ? 120 : 1;
+			HiRes::drawText(_out, f13, b._rect.left + 38, ty, b._label, tc == 1 ? TXT_R : tc, tc == 1 ? TXT_G : tc, tc == 1 ? TXT_B : tc);
+			HiRes::drawTextRight(_out, f11, b._rect.right - 12, ty + 2, b._hotkey, state == 4 ? 100 : 222, state == 4 ? 90 : 178, state == 4 ? 70 : 92);
+		}
+	}
+}
+
+void Screen::renderHud() {
+	const uint32 now = g_system->getMillis();
+	const HiImage *bg = _art.image("ui/hud_bg.png");
+	HiRes::blit(_out, *bg, 0, 0);
+
+	buildComp();
+	const Common::Rect view = hiRect("view");
+	hudView(view);
+	hudMonsters(view, now);
+	hudOverlays(view);
+
+	// Compass
+	if (const HiImage *pill = _art.image("ui/compass.png")) {
+		const Common::Rect cr = hiRect("compass");
+		HiRes::blit(_out, *pill, cr.left, cr.top);
+		static const char *const NAMES[4] = { "N", "E", "S", "W" };
+		const int d = (int)_vm->_party->_mazeDirection & 3;
+		HiRes::drawTextCentered(_out, hf("b15"), cr.left + cr.width() / 2, cr.top + 3, NAMES[d], 255, 236, 170);
+		HiRes::drawTextCentered(_out, hf("r12"), cr.left + 28, cr.top + 5, NAMES[(d + 3) & 3], 190, 180, 160);
+		HiRes::drawTextCentered(_out, hf("r12"), cr.right - 28, cr.top + 5, NAMES[(d + 1) & 3], 190, 180, 160);
+	}
+
+	hudParty();
+	hudInfo();
+	hudEffects();
+	hudButtons();
+}
+
+} // End of namespace Xeen
+} // End of namespace MM

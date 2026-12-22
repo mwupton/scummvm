@@ -33,6 +33,8 @@ namespace MM {
 namespace Shared {
 namespace Xeen {
 
+void (*g_paletteGrabber)(byte *pal) = nullptr;
+
 #define SCREEN_WIDTH 320
 #define SCREEN_HEIGHT 200
 #define PALETTE_COUNT 256
@@ -494,7 +496,10 @@ static inline void drawSprite(byte *data, size_t filesize, XSurface &dest, uint1
 							const uint16 mask = DRAWER3_MASK[idx];
 
 							byte palette[256 * 3];
-							g_system->getPaletteManager()->grabPalette(palette, 0, PALETTE_COUNT);
+							if (g_paletteGrabber)
+								g_paletteGrabber(palette);
+							else
+								g_system->getPaletteManager()->grabPalette(palette, 0, PALETTE_COUNT);
 
 							bool hasPalette = false;
 							for (byte *pal = palette; pal < palette + PALETTE_SIZE && !hasPalette; ++pal) {

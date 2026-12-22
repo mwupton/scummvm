@@ -119,7 +119,13 @@ bool XeenEngine::initialize() {
 	_windows = new Windows();
 
 	// Set graphics mode
-	initGraphics(BACKEND_WIDTH, BACKEND_HEIGHT);
+	if (_screen->isHires()) {
+		// True colour output for the redrawn art
+		const Graphics::PixelFormat format(4, 8, 8, 8, 8, 16, 8, 0, 24);
+		initGraphics(HI_WIDTH, HI_HEIGHT, &format);
+	} else {
+		initGraphics(BACKEND_WIDTH, BACKEND_HEIGHT);
+	}
 	g_system->fillScreen(0);
 
 	// Setup mixer

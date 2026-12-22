@@ -42,6 +42,22 @@ enum {
 	SCALE_MASK = 0x7FFF, SCALE_ENLARGE = 0x8000
 };
 
+/**
+ * Gives the current 8-bit game palette. Set by the engine when the screen is not
+ * an 8-bit one, since the backend cannot then be asked for it
+ */
+extern void (*g_paletteGrabber)(byte *pal);
+
+class SpriteResource;
+
+/**
+ * Hooks used by the redrawn art: begin is called before a sprite is drawn and returns true
+ * if end has to be called once it has been drawn
+ */
+extern bool (*g_spriteArtBegin)(const SpriteResource *res, const XSurface &dest, int frame,
+	const Common::Point &pos, const Common::Rect &bounds, uint flags, int scale);
+extern void (*g_spriteArtEnd)();
+
 enum SpriteFlags {
 	SPRFLAG_MODE_MASK = 0xF00, SPRFLAG_DRAWER1 = 0x100, SPRFLAG_DRAWER2 = 0x200,
 	SPRFLAG_DRAWER3 = 0x300, SPRFLAG_DRAWER4 = 0x400, SPRFLAG_DRAWER5 = 0x500, SPRFLAG_DRAWER6 = 0x600,
@@ -92,6 +108,11 @@ public:
 	 * Load a sprite resource from a given file
 	 */
 	void load(const Common::Path &filename);
+
+	/**
+	 * Returns the name of the file the sprites were loaded from
+	 */
+	const Common::Path &filename() const { return _filename; }
 
 	/**
 	 * Clears the sprite resource

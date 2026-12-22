@@ -178,7 +178,9 @@ void OutdoorDrawList::draw() {
 		_data[idx]._flags |= SPRFLAG_SCENE_CLIPPED;
 
 	// Draw the list
+	g_vm->_screen->beginMonsters();
 	(*g_vm->_windows)[3].drawList(_data, size());
+	g_vm->_screen->endMonsters();
 }
 
 /*------------------------------------------------------------------------*/
@@ -386,7 +388,9 @@ void IndoorDrawList::draw() {
 		_data[idx]._flags |= SPRFLAG_SCENE_CLIPPED;
 
 	// Draw the list
+	g_vm->_screen->beginMonsters();
 	(*g_vm->_windows)[3].drawList(_data, size());
+	g_vm->_screen->endMonsters();
 }
 
 /*------------------------------------------------------------------------*/
@@ -2346,6 +2350,8 @@ void InterfaceScene::setIndoorsMonsters() {
 
 	// Reset the list of attacking monsters
 	combat.clearAttackers();
+	for (int idx = 0; idx < _indoorList.size(); ++idx)
+		_indoorList[idx]._monster = nullptr;
 
 	// Iterate through the monsters list checking for proximity to party
 	for (uint monsterIdx = 0; monsterIdx < map._mobData._monsters.size(); ++monsterIdx) {
@@ -2658,6 +2664,7 @@ void InterfaceScene::setMonsterSprite(DrawStruct &drawStruct, MazeMonster &monst
 	drawStruct._frame = frame;
 	drawStruct._sprites = sprites;
 	drawStruct._y = defaultY;
+	drawStruct._monster = &monster;
 
 	if (flying) {
 		drawStruct._x = Res.COMBAT_FLOAT_X[_combatFloatCounter];
@@ -3346,6 +3353,7 @@ void InterfaceScene::setOutdoorsMonsters() {
 
 	for (int idx = 0; idx < ATTACK_MONSTERS_COUNT; ++idx) {
 		DrawStruct &ds = _outdoorList[Res.OUTDOOR_MONSTER_INDEXES[idx]];
+		ds._monster = nullptr;
 
 		if (ds._frame != -1) {
 			ds._flags &= ~0xfff;
@@ -3354,6 +3362,7 @@ void InterfaceScene::setOutdoorsMonsters() {
 			// and replace the frame number with the monster's current frame
 			MazeMonster &monster = map._mobData._monsters[ds._frame];
 			ds._frame = monster._frame;
+			ds._monster = &monster;
 
 			if (monster._effect2) {
 				ds._flags |= Res.MONSTER_EFFECT_FLAGS[monster._effect2 - 1][monster._effect3];

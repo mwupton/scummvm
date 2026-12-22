@@ -28,6 +28,7 @@
 #include "graphics/font.h"
 #include "graphics/screen.h"
 #include "mm/xeen/font.h"
+#include "mm/xeen/hires.h"
 #include "mm/xeen/sprites.h"
 #include "mm/xeen/character.h"
 
@@ -72,6 +73,101 @@ namespace Xeen {
 #define PALETTE_SIZE (256 * 3)
 
 class XeenEngine;
+class Window;
+struct DrawStruct;
+struct MazeMonster;
+
+/**
+ * A monster of the 3D view that is drawn with redrawn art instead of the
+ * original sprite. Positions are in the original 320x200 screen
+ */
+struct HiMonsterDraw {
+	const MazeMonster *_monster;
+	HiMonsterSet *_set;
+	int _cx, _feetY;
+	int _scale16;
+	int _flip;
+	int _effect;
+	int _frame;
+	HiMonsterDraw() : _monster(nullptr), _set(nullptr), _cx(0), _feetY(0), _scale16(16), _flip(0), _effect(0), _frame(0) {}
+};
+
+/**
+ * Where a monster is in its animations
+ */
+struct HiMonsterAnim {
+	int _lastGame;
+	int _kind;
+	uint32 _start;
+	HiMonsterAnim() : _lastGame(0), _kind(0), _start(0) {}
+};
+
+/**
+ * A monster that was just killed and plays its death animation
+ */
+struct HiDyingMonster {
+	HiMonsterDraw _draw;
+	uint32 _start;
+	Common::Point _partyPos;
+	int _partyDir;
+};
+
+/**
+ * A button of the redrawn interface
+ */
+struct HiArtDraw {
+	Common::Rect _foot;			// game pixels that belong to the sprite
+	const HiImage *_img;
+	int _ix, _iy;				// top-left of the picture, in 4x game pixels
+	bool _flip;
+	int _fac16;					// size of the picture, 16 = unscaled
+	int _res;					// pixels of the picture for each game pixel
+	Common::Rect _clip4;		// clip, in 4x game pixels
+	Common::Array<uint16> _core;	// pixels that the original sprite changed
+	Common::Array<byte> _coreVal;
+	Common::Array<byte> _bg;	// what was under the footprint
+	bool _btn;					// drawn as a dialog button
+	bool _night;				// darkened: outdoor picture at night
+	bool _dim;					// natural surface under a cave or dungeon roof: darker and cooler
+	bool _wide;					// footprint is a search area, shrunk when drawing ends
+	Common::Rect _artFoot;		// footprint of the picture itself
+	HiArtDraw() : _btn(false), _night(false), _dim(false), _wide(false), _img(nullptr), _ix(0), _iy(0), _flip(false), _fac16(16), _res(4) {}
+};
+
+struct HiTextCell {
+	Common::Rect _r;				// game pixels of the character cell
+	Common::Array<byte> _bg;		// what was under it
+	Common::Array<uint16> _core;	// pixels the glyph changed (index in the cell)
+	Common::Array<byte> _coreVal;
+};
+
+/**
+ * A run of characters written on one line in one colour, redrawn with the pack font
+ */
+struct HiTextRun {
+	Common::Array<HiTextCell> _cells;
+	Common::String _text;
+	byte _color;
+	bool _reduced;
+	int _endX;
+	HiTextRun() : _color(0), _reduced(false), _endX(0) {}
+};
+
+struct HiButton {
+	Common::Rect _rect;		// area that reacts to the mouse
+	int _cx, _cy;			// centre, for round buttons
+	int _r;					// radius, 0 for wide buttons
+	int _kind;				// picture
+	Common::KeyCode _key;
+	uint16 _ascii;
+	byte _flags;
+	Common::String _label;
+	Common::String _hotkey;
+	bool _disabled;
+	bool _active;
+	HiButton() : _cx(0), _cy(0), _r(0), _kind(0), _key(Common::KEYCODE_INVALID), _ascii(0), _flags(0),
+		_disabled(false), _active(false) {}
+};
 
 class Screen : public Graphics::Screen {
 private:
@@ -145,6 +241,164 @@ private:
 	void drawBottomBar();
 	void infoAreas(Common::Rect &a, Common::Rect &b);
 	void drawSpellInfo();
+
+	/*---- Redrawn art (1280x720 true colour) ----*/
+	bool _hires;
+	HiRes _art;
+	Graphics::ManagedSurface _out;
+	byte _curPal[PALETTE_SIZE];
+	uint32 _palArgb[256];
+	enum HiMode { HM_CLASSIC, HM_LEGACY, HM_HUD };
+	HiMode _hiMode;
+	uint32 _hiLastDraw;
+	HiMode _hiLastMode;
+	// Layout of the redrawn interface, from the pack
+	Common::HashMap<Common::String, Common::Rect> _hiLayout;
+	Common::StringArray _hiKinds;
+	Common::StringArray _hiMini;
+	bool _hiLayoutLoaded;
+	bool _hiHudOk;
+	Common::Array<HiButton> _hiButtons;
+	Common::Point _mouse, _hiLastMouse;
+	bool _mouseDown, _hiLastDown;
+	uint32 _flashUntil[40];
+	Common::Point _ovlOrigin;
+	int _ovlScale = 3;
+	// Repainting of a dialog's background while it is drawn
+	bool _skinOn = false;
+	bool _menuSeen = false;
+	bool nightOutdoors() const;
+	bool roofedMap() const;
+	bool _artKeep = false;		// pictures are drawn over what is already in the output (menu)
+	bool _btnDraw = false;
+	int _hiBtnHot = -1;
+	bool _hiBtnDown = false;
+	Common::Array<Common::Rect> _hiBtns;	// icon buttons of the open dialogs, game pixels
+	bool _skinBg[256];
+	uint32 _skinMain = 0;
+	Common::Rect _skinRect;
+	uint32 skinColor(byte idx, int gx, int gy) const;
+public:
+	void buttonDraw(bool on) { _btnDraw = on; }
+private:
+	int _monsterScale;
+	Common::Array<HiMonsterDraw> _monsterDraws, _prevMonsterDraws;
+	Common::HashMap<uint32, HiMonsterAnim> _anims;
+	Common::Array<HiDyingMonster> _dying;
+	Common::Array<HiArtDraw *> _artDraws;
+	HiArtDraw *_artCur;
+	Common::HashMap<Common::String, Common::HashMap<int, Common::Point> > _artOffsets;
+	bool artBegin(const Shared::Xeen::SpriteResource *res, const Shared::Xeen::XSurface &dest, int frame,
+		const Common::Point &pos, const Common::Rect &bounds, uint flags, int scale);
+	void artEnd();
+	void pruneButtons();
+	/**
+	 * Draws the redrawn portrait of a party member, if the pack has one
+	 */
+	bool drawFaceArt(const Character &c, int left, int top, int size);
+	const HiImage *artFrame(const Common::String &name, int frame, Common::Point &off);
+	void clearArt();
+	Common::Array<HiTextRun *> _textRuns;
+	bool _txtCur = false;
+	HiTextCell _txtCell;
+	bool _txtReduced = false;
+	void applyText(const Graphics::ManagedSurface &base, const Common::Rect &game, int ox, int oy, int scale);
+public:
+	/**
+	 * Called by the font code around each character it writes, so that text can be
+	 * redrawn with the pack font
+	 */
+	void textBegin(const byte *cell, bool reduced);
+	void textEnd(int ch, int advance);
+private:
+public:
+	/**
+	 * Draws the redrawn sprites that are still valid over a scaled copy of the game screen.
+	 * base is the 8-bit surface that was scaled, game the part of it that was drawn, and
+	 * (ox, oy) where its top-left is on the output
+	 */
+	void applyArt(const Graphics::ManagedSurface &base, const Common::Rect &game, int ox, int oy, int scale);
+private:
+	void loadHiLayout();
+	Common::Rect hiRect(const char *name) const;
+	void buildComp();
+	void updateHires();
+	void renderClassic3x();
+	void renderLegacy();
+	void renderHud();
+	void hudView(const Common::Rect &view);
+	void hudMonsters(const Common::Rect &view, uint32 now);
+	void hudCharSheet(const Common::Rect &view);
+	void hudJournal(const Common::Rect &view);
+	void hudBigMap(const Common::Rect &view);
+	void hudSpellInfo(const Common::Rect &view);
+	void hudItemInfo(const Common::Rect &view);
+	void hiTextDraw(int x, int y, const Common::String &s, int style);
+	// While set, the text and icons of the original information panels are drawn
+	// in the redrawn style, at 9/5 of their size from _hiTextOrg
+	bool _hiText = false;
+	Common::Array<byte> _menuBgOrig;	// the original main menu background, while the menu is shown
+	bool renderMenuArt();
+	Common::Point _hiTextOrg;
+	Common::String spellDamageText(const Character &c, int spellId) const;
+	bool spellDetails(int spellId, Common::String &type, int &elem, Common::String &range) const;
+	void hudTeleport(const Common::Rect &view);
+	void hudPanel(const Common::Rect &panel);
+	void hudParty();
+	void hudInfo();
+	void hudEffects();
+	void hudButtons();
+	void hudOverlays(const Common::Rect &view);
+	void setupHudButtons();
+	void hudBar(int x, int y, int w, int fillRow, int val, int maxVal, const Common::String &text);
+	void hudDot(int cx, int cy, int r, int cr, int cg, int cb);
+	void hudElement(int x, int y, int elem);
+	void monsterPose(const HiMonsterDraw &d, uint32 now, int &kind, int &frame);
+	void drawMonster(const HiMonsterDraw &d, int kind, int frame, const Common::Rect &view, int percent, int lowerPercent);
+	Common::Rect monsterRect(const HiMonsterDraw &d, const Common::Rect &view) const;
+	bool legacyOverlayActive() const;
+	int monsterSize(int scale16) const;
+	const HiFont *hf(const char *name) { return _art.font(name); }
+	Common::Point hudMouseToGame(const Common::Point &pt) const;
+public:
+	/**
+	 * Returns true when the game is shown in the 1280x720 true colour mode
+	 */
+	bool isHires() const { return _hires; }
+
+	/**
+	 * Returns true if the redrawn art is wanted by the settings
+	 */
+	static bool hiresWanted();
+
+	/**
+	 * Sets the 8-bit game palette (and tracks it, since the backend can't be
+	 * asked for it when it is a true colour one)
+	 */
+	void setGamePalette(const byte *pal, int start, int count);
+	void grabGamePalette(byte *pal) const;
+
+	/**
+	 * Mouse position and button, for button highlights
+	 */
+	void setMouse(const Common::Point &pt, int button);
+
+	/**
+	 * A key was pressed: the matching button of the interface shows it
+	 */
+	void noteKey(const Common::KeyState &key);
+
+	/**
+	 * Called around the drawing of the 3D view
+	 */
+	void beginMonsters();
+	void endMonsters();
+
+	/**
+	 * Called for each monster in the draw list. If the monster is drawn with the
+	 * redrawn art, returns true and the original sprite must not be drawn
+	 */
+	bool recordMonster(Window &win, const DrawStruct &item, const Common::Point &pt);
 public:
 	/**
 	 * Details for the spell casting dialog. When _hudSpellCaster is set the side
@@ -198,6 +452,8 @@ public:
 	int _hudTeleportSel;
 	bool _hudJournalActive;
 	bool _hudMapActive;
+	Graphics::ManagedSurface _viewCache;	// the last view without a window over it
+	bool _viewCacheOk;
 	int _hudJournalSel;
 	int _hudJournalTab;
 	void drawJournal();
@@ -216,6 +472,7 @@ public:
 		Common::Point _target;
 	};
 	Common::Array<HudZone> _hudZones;
+	Common::Array<HudZone> _hiZones;
 	void addZone(const Common::Rect &r, int targetX, int targetY);
 
 	/**
@@ -242,6 +499,7 @@ public:
 	 * current layout
 	 */
 	Common::Point mapMouse(const Common::Point &pt) const;
+	Common::Point mapMouseLegacy(const Common::Point &pt) const;
 
 	/**
 	 * Returns true while the 16:9 layout with the enlarged view is shown

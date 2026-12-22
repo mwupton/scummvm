@@ -33,6 +33,11 @@ namespace MM {
 namespace Shared {
 namespace Xeen {
 
+void (*g_paletteGrabber)(byte *pal) = nullptr;
+bool (*g_spriteArtBegin)(const SpriteResource *res, const XSurface &dest, int frame,
+	const Common::Point &pos, const Common::Rect &bounds, uint flags, int scale) = nullptr;
+void (*g_spriteArtEnd)() = nullptr;
+
 #define SCREEN_WIDTH 320
 #define SCREEN_HEIGHT 200
 #define PALETTE_COUNT 256
@@ -494,7 +499,10 @@ static inline void drawSprite(byte *data, size_t filesize, XSurface &dest, uint1
 							const uint16 mask = DRAWER3_MASK[idx];
 
 							byte palette[256 * 3];
-							g_system->getPaletteManager()->grabPalette(palette, 0, PALETTE_COUNT);
+							if (g_paletteGrabber)
+								g_paletteGrabber(palette);
+							else
+								g_system->getPaletteManager()->grabPalette(palette, 0, PALETTE_COUNT);
 
 							bool hasPalette = false;
 							for (byte *pal = palette; pal < palette + PALETTE_SIZE && !hasPalette; ++pal) {
@@ -615,12 +623,17 @@ void SpriteResource::draw(XSurface &dest, int frame, const Common::Point &destPo
 				dest.create(src.w, src.h);
 			dest.blitFrom(src, destPos);
 		} else {
+			const bool art = g_spriteArtBegin && g_spriteArtBegin(this, dest, frame, destPos, r, flags, scale);
+
 			// Sprites can consist of separate background & foreground
 			drawSprite(_data, _filesize, dest, _index[frame]._offset1, destPos, r, flags, scale);
 
 			if (_index[frame]._offset2) {
 				drawSprite(_data, _filesize, dest, _index[frame]._offset2, destPos, r, flags, scale);
 			}
+
+			if (art && g_spriteArtEnd)
+				g_spriteArtEnd();
 		}
 	}
 }

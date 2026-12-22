@@ -197,6 +197,7 @@ void ButtonContainer::checkHoverOverButton() {
 #endif
 
 void ButtonContainer::drawButtons(XSurface *surface) {
+	_vm->_screen->buttonDraw(true);
 	for (uint btnIndex = 0; btnIndex < _buttons.size(); ++btnIndex) {
 		UIButton &btn = _buttons[btnIndex];
 		if (btn._draw) {
@@ -205,6 +206,7 @@ void ButtonContainer::drawButtons(XSurface *surface) {
 				Common::Point(btn._bounds.left, btn._bounds.top));
 		}
 	}
+	_vm->_screen->buttonDraw(false);
 }
 
 bool ButtonContainer::doScroll(bool rollUp, bool fadeIn) {

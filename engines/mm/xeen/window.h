@@ -34,6 +34,7 @@ namespace Xeen {
 
 class XeenEngine;
 class Window;
+struct MazeMonster;
 
 struct DrawStruct {
 	SpriteResource *_sprites;
@@ -42,11 +43,13 @@ struct DrawStruct {
 	int _y;
 	int _scale;
 	int _flags;
+	// Set while a monster of the 3D view is shown by this entry
+	const MazeMonster *_monster;
 
 	DrawStruct(int frame, int x, int y, int scale = 0, int flags = 0) :
-		_sprites(nullptr), _frame(frame), _x(x), _y(y), _scale(scale), _flags(flags) {
+		_sprites(nullptr), _frame(frame), _x(x), _y(y), _scale(scale), _flags(flags), _monster(nullptr) {
 	}
-	DrawStruct() : _sprites(nullptr), _frame(0), _x(0), _y(0), _scale(0), _flags(0) {
+	DrawStruct() : _sprites(nullptr), _frame(0), _x(0), _y(0), _scale(0), _flags(0), _monster(nullptr) {
 	}
 };
 

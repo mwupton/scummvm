@@ -84,20 +84,25 @@ void EventsManager::pollEvents() {
 		case Common::EVENT_RETURN_TO_LAUNCHER:
 			return;
 		case Common::EVENT_KEYDOWN:
-			if (!isModifierKey(event.kbd.keycode))
+			if (!isModifierKey(event.kbd.keycode)) {
+				_vm->_screen->noteKey(event.kbd);
 				addEvent(event.kbd);
+			}
 			break;
 		case Common::EVENT_MOUSEMOVE:
+			_vm->_screen->setMouse(event.mouse, -1);
 			_mousePos = _vm->_screen->mapMouse(event.mouse);
 #ifdef USE_TTS
 			_vm->_mouseMoved = true;
 #endif
 			break;
 		case Common::EVENT_LBUTTONDOWN:
-			if (_vm->_mode == MODE_INTERACTIVE) {
+			_vm->_screen->setMouse(event.mouse, 1);
+			if (_vm->_mode == MODE_INTERACTIVE || (_vm->_mode == MODE_COMBAT && _vm->_screen->isHires())) {
 				// Extra action buttons in the bottom bar
 				Common::KeyState key;
 				if (_vm->_screen->hudButtonAt(event.mouse, key)) {
+					_vm->_screen->noteKey(key);
 					addEvent(key);
 					return;
 				}
@@ -112,6 +117,8 @@ void EventsManager::pollEvents() {
 			addEvent(false, true);
 			return;
 		case Common::EVENT_LBUTTONUP:
+			_vm->_screen->setMouse(event.mouse, 0);
+			// fall through
 		case Common::EVENT_RBUTTONUP:
 			_mousePressed = false;
 			return;

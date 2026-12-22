@@ -184,7 +184,7 @@ void Screen::artEnd() {
 
 	// Older pictures that this one covers are gone
 	for (int i = (int)_artDraws.size() - 1; i >= 0; --i) {
-		if (_artDraws[i]->_foot == foot || (foot.contains(_artDraws[i]->_foot) && _artDraws[i]->_img == d->_img)) {
+		if (_artDraws[i]->_foot == foot && _artDraws[i]->_img == d->_img) {
 			delete _artDraws[i];
 			_artDraws.remove_at(i);
 		}
@@ -353,25 +353,46 @@ void Screen::clearArt() {
 }
 
 void Screen::applyArt(const Graphics::ManagedSurface &base, const Common::Rect &game, int ox, int oy, int scale) {
-	for (int i = 0; i < (int)_artDraws.size(); ++i) {
+	// Pictures that were drawn later cover the older ones: their pixels are not a sign
+	// that the older picture is gone. Go from the newest to the oldest
+	const bool owner = (const void *)&base == (const void *)this;
+	Common::Array<byte> later(SCREEN_WIDTH * SCREEN_HEIGHT, 0);
+	Common::Array<byte> valid(_artDraws.size(), 1);
+	for (int i = (int)_artDraws.size() - 1; i >= 0; --i) {
 		HiArtDraw *d = _artDraws[i];
-		const Common::Rect inter = d->_foot.findIntersectingRect(game);
-		if (inter.isEmpty())
+		if (d->_foot.findIntersectingRect(game).isEmpty())
 			continue;
-
-		// Still the original pixels?
 		const int fw = d->_foot.width();
 		uint bad = 0;
 		for (uint k = 0; k < d->_core.size(); ++k) {
 			const int x = d->_foot.left + d->_core[k] % fw, y = d->_foot.top + d->_core[k] / fw;
-			if (*(const byte *)base.getBasePtr(x, y) != d->_coreVal[k])
+			if (!later[y * SCREEN_WIDTH + x] && *(const byte *)base.getBasePtr(x, y) != d->_coreVal[k])
 				++bad;
 		}
 		if (bad * 2 > d->_core.size()) {
-			delete d;
-			_artDraws.remove_at(i--);
+			// Only the screen itself says that the picture is gone: the other surfaces are copies
+			// that can differ
+			valid[i] = 0;
+			if (owner) {
+				delete d;
+				_artDraws.remove_at(i);
+				valid.remove_at(i);
+			}
 			continue;
 		}
+		for (uint k = 0; k < d->_core.size(); ++k) {
+			const int x = d->_foot.left + d->_core[k] % fw, y = d->_foot.top + d->_core[k] / fw;
+			later[y * SCREEN_WIDTH + x] = 1;
+		}
+	}
+
+	Common::Array<byte> written((game.width()) * game.height(), 0);
+	for (int i = 0; i < (int)_artDraws.size(); ++i) {
+		HiArtDraw *d = _artDraws[i];
+		const Common::Rect inter = d->_foot.findIntersectingRect(game);
+		if (inter.isEmpty() || !valid[i])
+			continue;
+		const int fw = d->_foot.width();
 
 		Common::Array<byte> core(d->_bg.size(), 0);
 		for (uint k = 0; k < d->_core.size(); ++k)
@@ -383,12 +404,14 @@ void Screen::applyArt(const Graphics::ManagedSurface &base, const Common::Rect &
 			for (int gx = inter.left; gx < inter.right; ++gx) {
 				const int fi = (gy - d->_foot.top) * fw + (gx - d->_foot.left);
 				const byte idx = core[fi] ? d->_bg[fi] : *(const byte *)base.getBasePtr(gx, gy);
+				const int wi = (gy - game.top) * game.width() + (gx - game.left);
+				const bool layered = written[wi] != 0 && core[fi];
 				const uint32 under = _palArgb[idx];
 				for (int sy = 0; sy < scale; ++sy) {
 					const int py = gy * 4 + (sy * 4 + 2) / scale; (void)py;
 					uint32 *dst = (uint32 *)_out.getBasePtr(ox + (gx - game.left) * scale, oy + (gy - game.top) * scale + sy);
 					for (int sx = 0; sx < scale; ++sx) {
-						uint32 c = under;
+						uint32 c = core[fi] ? (layered ? dst[sx] : under) : dst[sx];
 						// Average samples of the picture when it is shrunk
 						const int res = d->_res;
 						const int n = CLIP((res + scale - 1) / scale, 1, 4);
@@ -413,6 +436,10 @@ void Screen::applyArt(const Graphics::ManagedSurface &base, const Common::Rect &
 							}
 						}
 						const int taps = cnt;
+						if (!sa && !core[fi]) {
+							// nothing of this picture here, keep what is already there
+							continue;
+						}
 						if (sa) {
 							const uint32 a = sa / taps;
 							const uint32 ia = 255 - a;
@@ -424,6 +451,8 @@ void Screen::applyArt(const Graphics::ManagedSurface &base, const Common::Rect &
 						dst[sx] = c;
 					}
 				}
+				if (core[fi])
+					written[wi] = 1;
 			}
 		}
 	}

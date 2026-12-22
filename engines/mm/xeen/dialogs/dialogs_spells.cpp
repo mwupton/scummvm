@@ -952,15 +952,57 @@ bool LloydsBeacon::show(XeenEngine *vm) {
 	return result;
 }
 
+void LloydsBeacon::getSlot(Character &c, int slot, int &map, int &side, Common::Point &pos) {
+	if (slot == 0) {
+		map = c._lloydMap;
+		side = c._lloydSide;
+		pos = c._lloydPosition;
+	} else {
+		map = c._lloydExtra[slot - 1]._map;
+		side = c._lloydExtra[slot - 1]._side;
+		pos = c._lloydExtra[slot - 1]._pos;
+	}
+}
+
+void LloydsBeacon::setSlot(Character &c, int slot, int map, int side, const Common::Point &pos) {
+	if (slot == 0) {
+		c._lloydMap = map;
+		c._lloydSide = side;
+		c._lloydPosition = pos;
+	} else {
+		c._lloydExtra[slot - 1]._map = map;
+		c._lloydExtra[slot - 1]._side = side;
+		c._lloydExtra[slot - 1]._pos = pos;
+	}
+}
+
+void LloydsBeacon::drawList(Window &w, Character &c, int selected, Common::String *ttsMessage) {
+	Common::String text = Common::String::format("%s\003c\01400Lloyd's Beacon\003l\001\n", ttsMessage ? "" : "\r");
+	for (int i = 0; i < 5; ++i) {
+		int map, side;
+		Common::Point pos;
+		getSlot(c, i, map, side, pos);
+
+		text += Common::String::format("%c%d \002", i == selected ? '>' : ' ', i + 1);
+		if (!map)
+			text += "- empty -";
+		else
+			text += Common::String::format("%s (%d, %d)", Map::getMazeName(map, side).c_str(), pos.x, pos.y);
+		text += "\001\n";
+	}
+	text += "\002Choose a slot: 1-5 or click\001\n\t000Set here (S)\t100Recall (R)";
+
+	w.writeString(text, false, ttsMessage);
+}
+
 bool LloydsBeacon::execute() {
 	Combat &combat = *_vm->_combat;
 	EventsManager &events = *_vm->_events;
-	Interface &intf = *_vm->_interface;
 	Map &map = *_vm->_map;
 	Party &party = *_vm->_party;
 	Sound &sound = *_vm->_sound;
 	Windows &windows = *_vm->_windows;
-	Window &w = windows[10];
+	Window &w = windows[20];
 	int ccNum = _vm->_files->_ccNum;
 	Character &c = *combat._oldCharacter;
 
@@ -979,14 +1021,10 @@ bool LloydsBeacon::execute() {
 		}
 	}
 
-	// Get the destination map name
-	Common::String mapName = Map::getMazeName(c._lloydMap, c._lloydSide);
-
+	int selected = 0;
 	Common::String ttsMessage;
-	// Display the dialog
 	w.open();
-	w.writeString(Common::String::format(Res.LLOYDS_BEACON, mapName.c_str(),
-		c._lloydPosition.x, c._lloydPosition.y), true, &ttsMessage);
+	drawList(w, c, selected, &ttsMessage);
 	drawButtons(&w);
 	w.update();
 
@@ -998,7 +1036,6 @@ bool LloydsBeacon::execute() {
 	do {
 		do {
 			events.updateGameCounter();
-			intf.draw3d(true);
 
 			do {
 				events.pollEventsAndWait();
@@ -1009,27 +1046,38 @@ bool LloydsBeacon::execute() {
 			} while (!_buttonValue && events.timeElapsed() < 1);
 		} while (!_buttonValue);
 
-		if (Res.KeyConstants.DialogsSpells.KEY_RETURN == _buttonValue) {
-			if (!ccNum && c._lloydMap >= XEEN_CASTLE1 && c._lloydMap <= XEEN_CASTLE4 && party._cloudsCompleted) {
+		if (_buttonValue >= Common::KEYCODE_1 && _buttonValue <= Common::KEYCODE_5) {
+			selected = _buttonValue - Common::KEYCODE_1;
+			drawList(w, c, selected, nullptr);
+			drawButtons(&w);
+			w.update();
+		} else if (Res.KeyConstants.DialogsSpells.KEY_RETURN == _buttonValue) {
+			int destMap, destSide;
+			Common::Point destPos;
+			getSlot(c, selected, destMap, destSide, destPos);
+
+			if (!destMap) {
+				// Nothing stored in this slot
+				sound.playFX(21);
+				_buttonValue = 0;
+			} else if (!ccNum && destMap >= XEEN_CASTLE1 && destMap <= XEEN_CASTLE4 && party._cloudsCompleted) {
 				// Xeen's Castle has already been destroyed
 				result = false;
+				_buttonValue = Common::KEYCODE_ESCAPE;
 			} else {
 				sound.playFX(51);
-				if (c._lloydMap != party._mazeId || c._lloydSide != ccNum) {
-					map._loadCcNum = c._lloydSide;
-					map.load(c._lloydMap);
+				if (destMap != party._mazeId || destSide != ccNum) {
+					map._loadCcNum = destSide;
+					map.load(destMap);
 				}
 
-				party._mazePosition = c._lloydPosition;
+				party._mazePosition = destPos;
+				_buttonValue = Common::KEYCODE_ESCAPE;
 			}
-
-			_buttonValue = Common::KEYCODE_ESCAPE;
 		} else if (Res.KeyConstants.DialogsSpells.KEY_SET == _buttonValue ||
 				   Common::KEYCODE_s == _buttonValue) {
 			sound.playFX(20);
-			c._lloydMap = party._mazeId;
-			c._lloydPosition = party._mazePosition;
-			c._lloydSide = ccNum;
+			setSlot(c, selected, party._mazeId, ccNum, party._mazePosition);
 
 			_buttonValue = Common::KEYCODE_ESCAPE;
 		}
@@ -1041,10 +1089,11 @@ bool LloydsBeacon::execute() {
 }
 
 void LloydsBeacon::loadButtons() {
-	_iconSprites.load("lloyds.icn");
-
-	addButton(Common::Rect(281, 108, 305, 128), Res.KeyConstants.DialogsSpells.KEY_RETURN, &_iconSprites, kLloydsBeaconReturn);
-	addButton(Common::Rect(242, 108, 266, 128), Res.KeyConstants.DialogsSpells.KEY_SET, &_iconSprites, kLloydsBeaconSet);
+	// Clicking a slot line chooses it
+	for (int i = 0; i < 5; ++i)
+		addButton(Common::Rect(84, 54 + i * 10, 252, 64 + i * 10), Common::KEYCODE_1 + i);
+	addButton(Common::Rect(84, 108, 160, 122), Res.KeyConstants.DialogsSpells.KEY_SET);
+	addButton(Common::Rect(166, 108, 252, 122), Res.KeyConstants.DialogsSpells.KEY_RETURN);
 }
 
 #ifdef USE_TTS

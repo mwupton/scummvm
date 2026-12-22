@@ -77,6 +77,8 @@ void Character::clear() {
 	_currentSpell = 0;
 	_quickOption = QUICK_ATTACK;
 	_lloydSide = 0;
+	for (int i = 0; i < 4; ++i)
+		_lloydExtra[i] = LloydSlot();
 	Common::fill(&_conditions[0], &_conditions[16], 0);
 	_townUnknown = 0;
 	_savedMazeId = 0;
@@ -140,6 +142,8 @@ Character &Character::operator=(const Character &src) {
 	_accessories = src._accessories;
 	_misc = src._misc;
 	_lloydSide = src._lloydSide;
+	for (int i = 0; i < 4; ++i)
+		_lloydExtra[i] = src._lloydExtra[i];
 	_fireResistance = src._fireResistance;
 	_coldResistance = src._coldResistance;
 	_electricityResistance = src._electricityResistance;

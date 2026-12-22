@@ -163,6 +163,12 @@ void SaveArchive::loadParty() {
 	_party->_journal.clear();
 	if (chr->pos() < chr->size())
 		_party->synchronizeJournal(sChr);
+	// And the extra Lloyd's Beacon slots
+	for (uint i = 0; i < TOTAL_CHARACTERS; ++i)
+		for (int n = 0; n < 4; ++n)
+			_party->_roster[i]._lloydExtra[n] = Character::LloydSlot();
+	if (chr->pos() < chr->size())
+		_party->_roster.synchronizeBeacons(sChr);
 	delete chr;
 
 	Common::SeekableReadStream *pty = createReadStreamForMember("maze.pty");
@@ -212,6 +218,7 @@ void SaveArchive::save(Common::WriteStream &s) {
 	_party->_roster.synchronizeExtraItems(sChr);
 	_party->synchronizeVisitedPlaces(sChr);
 	_party->synchronizeJournal(sChr);
+	_party->_roster.synchronizeBeacons(sChr);
 	chr.finalize();
 
 	OutFile pty("maze.pty", this);

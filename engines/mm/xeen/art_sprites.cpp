@@ -358,6 +358,9 @@ void Screen::applyText(const Graphics::ManagedSurface &base, const Common::Rect 
 			box.extend(run->_cells[k]._r);
 		if (box.findIntersectingRect(game).isEmpty())
 			continue;
+		// Text of the screen under a window is drawn by that screen itself
+		if (_create._on && !game.contains(box))
+			continue;
 
 		// Still the original glyphs?
 		uint total = 0, bad = 0;

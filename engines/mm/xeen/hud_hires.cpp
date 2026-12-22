@@ -1827,9 +1827,10 @@ void Screen::renderCreate() {
 	// Classes
 	for (int i = 0; i < 10; ++i) {
 		const Common::Rect row(968, 68 + 42 * i, 1236, 110 + 42 * i);
-		if (c._sel == i)
+		if (c._sel == i) {
 			HiRes::fillRect(_out, row, 236, 190, 90, 70);
 			HiRes::frameRect(_out, row, 236, 190, 90, 200, 1);
+		}
 		const HiImage *img = frameImg(24 + 2 * i + (c._sel == i ? 1 : 0));
 		if (img)
 			HiRes::blit(_out, *img, 976, 70 + 42 * i);

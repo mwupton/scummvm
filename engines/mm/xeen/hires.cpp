@@ -186,7 +186,7 @@ HiRes::~HiRes() {
 }
 
 bool HiRes::fileExists(const Common::String &rel) const {
-	return SearchMan.hasFile(_root.join(rel));
+	return nodeFor(rel).isReadable();
 }
 
 bool HiRes::hasPack() {
@@ -216,8 +216,8 @@ bool HiRes::hasPack() {
 			continue;
 		if (node.getChild("pack.txt").exists() || node.getChild("ui").getChild("layout.txt").exists()
 				|| node.getChild("monsters").isDirectory()) {
-			SearchMan.addDirectory("xeenart", node, 0, 5);
-			_root = Common::Path();
+			// Not added to the search manager: that would scan every file of the pack
+			_rootNode = node;
 			_hasPack = true;
 			debug(1, "Xeen art pack: %s", node.getPath().toString().c_str());
 			break;
@@ -226,13 +226,30 @@ bool HiRes::hasPack() {
 	return _hasPack;
 }
 
+Common::FSNode HiRes::nodeFor(const Common::String &rel) const {
+	Common::FSNode n = _rootNode;
+	Common::String part;
+	for (uint i = 0; i <= rel.size(); ++i) {
+		if (i == rel.size() || rel[i] == '/') {
+			if (!part.empty())
+				n = n.getChild(part);
+			part.clear();
+		} else {
+			part += rel[i];
+		}
+	}
+	return n;
+}
+
 bool HiRes::load(const Common::String &rel, HiImage &out, int maxSize) const {
-	Common::File f;
-	if (!f.open(_root.join(rel)))
+	Common::SeekableReadStream *f = nodeFor(rel).createReadStream();
+	if (!f)
 		return false;
 
 	Image::PNGDecoder dec;
-	if (!dec.loadStream(f) || !dec.getSurface())
+	const bool decoded = dec.loadStream(*f);
+	delete f;
+	if (!decoded || !dec.getSurface())
 		return false;
 
 	const Graphics::PixelFormat fmt(4, 8, 8, 8, 8, 16, 8, 0, 24);
@@ -288,14 +305,15 @@ const HiImage *HiRes::image(const Common::String &rel, int maxSize) {
 }
 
 bool HiRes::readLines(const Common::String &rel, Common::StringArray &lines) const {
-	Common::File f;
-	if (!f.open(_root.join(rel)))
+	Common::SeekableReadStream *f = nodeFor(rel).createReadStream();
+	if (!f)
 		return false;
-	while (!f.eos()) {
-		Common::String line = f.readLine();
+	while (!f->eos()) {
+		Common::String line = f->readLine();
 		if (!line.empty())
 			lines.push_back(line);
 	}
+	delete f;
 	return true;
 }
 

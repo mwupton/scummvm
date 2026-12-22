@@ -24,6 +24,7 @@
 
 #include "common/array.h"
 #include "common/hashmap.h"
+#include "common/fs.h"
 #include "common/path.h"
 #include "common/rect.h"
 #include "common/str.h"
@@ -108,7 +109,8 @@ struct HiMonsterSet {
  */
 class HiRes {
 private:
-	Common::Path _root;
+	Common::FSNode _rootNode;
+	Common::FSNode nodeFor(const Common::String &rel) const;
 	bool _packChecked;
 	bool _hasPack;
 	Common::HashMap<Common::String, HiMonsterSet *> _sets;

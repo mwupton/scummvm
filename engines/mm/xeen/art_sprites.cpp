@@ -57,7 +57,11 @@ const HiImage *Screen::artFrame(const Common::String &name, int frame, Common::P
 			if (_art.readLines(dir + "/offsets.txt", lines)) {
 				for (uint i = 0; i < lines.size(); ++i) {
 					int n, x, y;
-					if (sscanf(lines[i].c_str(), "%d %d %d", &n, &x, &y) == 3)
+					Common::String ln = lines[i];
+					for (uint k = 0; k < ln.size(); ++k)
+						if (ln[k] == ',')
+							ln.setChar(' ', k);
+					if (sscanf(ln.c_str(), "%d %d %d", &n, &x, &y) == 3)
 						m[n] = Common::Point(x, y);
 				}
 			}

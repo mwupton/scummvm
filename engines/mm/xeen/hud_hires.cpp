@@ -732,6 +732,7 @@ void Screen::hudParty() {
 					d[x * 2] = d[x * 2 + 1] = _palArgb[s[x]];
 			}
 		}
+		applyArt(_comp, Common::Rect(FACE_X[i], FACE_Y, FACE_X[i] + 32, FACE_Y + 32), px, py, 2);
 
 		if ((int)i == acting) {
 			HiRes::frameRect(_out, Common::Rect(row.left - 1, row.top - 1, row.right + 1, row.bottom + 1), 255, 236, 150, 255, 3);
@@ -1377,6 +1378,8 @@ void Screen::hudCharSheet(const Common::Rect &view) {
 			}
 		}
 	}
+
+	applyArt(_comp, Common::Rect(FACE_X[idx], FACE_Y, FACE_X[idx] + 32, FACE_Y + 32), face.left + 4, face.top + 4, 4);
 
 	// Attributes
 	static const char *const ATTR_NAMES[7] = { "Might", "Intellect", "Personality", "Endurance", "Speed", "Accuracy", "Luck" };

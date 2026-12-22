@@ -228,7 +228,7 @@ void Screen::updateHires() {
 	if (mode != HM_CLASSIC && !changed && now >= _hiLastDraw) {
 		// Only compose again when something shows a change: the game screen, the
 		// mouse, an animation, or after a while (the clock and so on)
-		bool animated = !_monsterDraws.empty() || !_dying.empty() || !_dirtyRects.empty()
+		bool animated = _create._on || !_monsterDraws.empty() || !_dying.empty() || !_dirtyRects.empty()
 			|| _mouse != _hiLastMouse || _mouseDown != _hiLastDown;
 		for (int i = 0; i < 40 && !animated; ++i)
 			animated = now < _flashUntil[i];
@@ -260,7 +260,10 @@ void Screen::updateHires() {
 	default:
 		_layoutActive = true;
 		_hudLastUpdate = 0;
-		renderHud();
+		if (_create._on)
+			renderCreate();
+		else
+			renderHud();
 		break;
 	}
 
@@ -757,6 +760,20 @@ uint32 Screen::skinColor(byte idx, int gx, int gy) const {
 }
 
 Common::Point Screen::hudMouseToGame(const Common::Point &pt) const {
+	if (_create._on) {
+		for (int i = (int)_overlays.size() - 1; i >= 0; --i) {
+			const Common::Rect &r = _overlays[i];
+			const int sc = _ovlScale;
+			const Common::Rect dest(_ovlOrigin.x + r.left * sc, _ovlOrigin.y + r.top * sc, _ovlOrigin.x + r.right * sc, _ovlOrigin.y + r.bottom * sc);
+			if (dest.contains(pt))
+				return Common::Point((pt.x - _ovlOrigin.x) / sc, (pt.y - _ovlOrigin.y) / sc);
+		}
+		for (const HudZone &z : _hiZones) {
+			if (z._rect.contains(pt))
+				return z._target;
+		}
+		return Common::Point(-1, -1);
+	}
 	if (_hudCharacter && _hudCharSheet && !_hudItemCharacter && !_hudSpellCaster) {
 		for (const HudZone &z : _hiZones) {
 			if (z._rect.contains(pt))
@@ -1701,6 +1718,139 @@ void Screen::hudCharSheet(const Common::Rect &view) {
 		HiRes::frameRect(_out, b, 220, 170, 70, 255, 2);
 		HiRes::drawTextCentered(_out, fHead, b.left + b.width() / 2, b.top + 9, BUTTONS[i].label, 255, 236, 170);
 		zone(b, -1, BUTTONS[i].tx, BUTTONS[i].ty);
+	}
+}
+
+} // End of namespace Xeen
+} // End of namespace MM
+
+namespace MM {
+namespace Xeen {
+
+bool Screen::createWanted() {
+	return _hires && _art.hasPack() && _art.image("screens/create_bg.png") != nullptr;
+}
+
+void Screen::renderCreate() {
+	const HiImage *bg = _art.image("screens/create_bg.png");
+	HiRes::blit(_out, *bg, 0, 0);
+	_hiZones.clear();
+	const HiFont *fTitle = hf("b18"), *fName = hf("b15"), *fSmall = hf("r12"), *fBig = hf("b18");
+	const HiCreate &c = _create;
+
+	// A button picture from create.icn, pressed while the mouse holds it
+	auto frameImg = [&](int frame) -> const HiImage * {
+		Common::Point off;
+		return artFrame("create.icn", frame, off);
+	};
+	auto zone = [&](const Common::Rect &r, int ox, int oy) {
+		HudZone z;
+		z._rect = r;
+		z._target = Common::Point(ox, oy);
+		_hiZones.push_back(z);
+	};
+	auto button = [&](const Common::Rect &r, int frame, bool lit) {
+		const bool over = r.contains(_mouse);
+		const HiImage *img = frameImg(frame + ((over && _mouseDown) || lit ? 1 : 0));
+		if (!img)
+			img = frameImg(frame);
+		if (img)
+			HiRes::blit(_out, *img, r.left, r.top);
+		if (over)
+			HiRes::frameRect(_out, Common::Rect(r.left + 8, r.top + 6, r.right - 8, r.bottom - 6), 255, 236, 150, 255, 2);
+	};
+
+	HiRes::drawTextCentered(_out, fTitle, 640, 34, "Create Character", 236, 200, 120);
+
+	// Portrait and counter
+	if (c._char)
+		drawFaceArt(*c._char, 56, 76, 200);
+	HiRes::drawTextCentered(_out, fSmall, 156, 304, Common::String::format("%d / %d", c._index + 1, c._total), 170, 170, 180);
+
+	const Common::Rect up(272, 76, 368, 156), down(272, 180, 368, 260);
+	button(up, 6, false);
+	button(down, 8, false);
+	zone(up, 98, 108);
+	zone(down, 98, 130);
+
+	HiRes::drawText(_out, fName, 384, 92, "Race", 236, 200, 120);
+	HiRes::drawText(_out, fName, 460, 92, Res.RACE_NAMES[c._race], 240, 240, 240);
+	HiRes::drawText(_out, fName, 384, 126, "Sex", 236, 200, 120);
+	HiRes::drawText(_out, fName, 460, 126, Res.SEX_NAMES[c._sex], 240, 240, 240);
+	HiRes::drawText(_out, fName, 384, 160, "Class", 236, 200, 120);
+	if (c._sel >= 0)
+		HiRes::drawText(_out, fName, 460, 160, Res.CLASS_NAMES[c._sel], 240, 240, 240);
+
+	// Roll, Create and Exit
+	const Common::Rect roll(372, 214, 468, 294), create(468, 214, 564, 294), exitR(564, 214, 660, 294);
+	button(roll, 0, false);
+	button(create, 2, false);
+	button(exitR, 4, false);
+	zone(roll, 144, 108);
+	zone(create, 144, 138);
+	zone(exitR, 144, 168);
+	const struct { const Common::Rect *r; const char *label; } labels[3] = { { &roll, "Roll" }, { &create, "Create" }, { &exitR, "ESC" } };
+	for (int i = 0; i < 3; ++i) {
+		const Common::String l = labels[i].label;
+		const int w = HiRes::textWidth(fSmall, l);
+		const int x = labels[i].r->left + labels[i].r->width() / 2 - w / 2;
+		const Common::String first(l.c_str(), 1);
+		HiRes::drawText(_out, fSmall, x, 318, first, 210, 64, 48);
+		HiRes::drawText(_out, fSmall, x + HiRes::textWidth(fSmall, first), 318, Common::String(l.c_str() + 1), 236, 200, 120);
+	}
+
+	// The dice in their tray
+	const Common::Rect tray(50, 366, 658, 698);
+	if (const HiImage *trayImg = _art.image("sprites/x/dice.vga/07.png"))
+		HiRes::blit(_out, *trayImg, tray.left, tray.top);
+	for (int i = 0; i < 3; ++i) {
+		Common::Point off;
+		const HiImage *d = artFrame("dice.vga", c._diceFrame[i] % 7, off);
+		if (!d)
+			continue;
+		const int x = tray.left + (c._dicePos[i].x - 12) * 608 / 151;
+		const int y = tray.top + (c._dicePos[i].y - 11) * 332 / 82;
+		HiRes::blitCell(_out, *d, Common::Rect(0, 0, d->width(), d->height()), x, y);
+	}
+
+	// Attributes
+	for (int i = 0; i < 7; ++i) {
+		const Common::Rect r(696, 69 + 90 * i, 792, 149 + 90 * i);
+		const HiImage *img = frameImg(10 + 2 * i + (c._swap == i || (r.contains(_mouse) && _mouseDown) ? 1 : 0));
+		if (img)
+			HiRes::blit(_out, *img, r.left, r.top);
+		zone(r, 180, 29 + 24 * i);
+		HiRes::drawText(_out, fName, 804, 84 + 90 * i, Res.STAT_NAMES[i], 236, 200, 120);
+		HiRes::drawText(_out, fBig, 804, 112 + 90 * i, Common::String::format("%d", c._attr[i]), 250, 250, 250);
+	}
+
+	// Classes
+	for (int i = 0; i < 10; ++i) {
+		const Common::Rect row(968, 68 + 42 * i, 1236, 110 + 42 * i);
+		if (c._sel == i)
+			HiRes::fillRect(_out, row, 236, 190, 90, 70);
+		const HiImage *img = frameImg(24 + 2 * i + (c._sel == i ? 1 : 0));
+		if (img)
+			HiRes::blit(_out, *img, 976, 70 + 42 * i);
+		const int v = c._allowed[i] ? (c._sel == i ? 255 : 245) : 115;
+		HiRes::drawText(_out, fName, 1040, 90 + 42 * i, Res.CLASS_NAMES[i], v, c._allowed[i] ? (c._sel == i ? 220 : 245) : 115, c._allowed[i] ? (c._sel == i ? 120 : 245) : 120);
+		zone(row, 233, 24 + 11 * i);
+	}
+
+	// Skills of the selected class and the race
+	HiRes::drawTextCentered(_out, fName, 1102, 530, "Skills", 236, 200, 120);
+	int ly = 562;
+	if (c._sel >= 0 && Res.NEW_CHAR_SKILLS[c._sel] >= 0) {
+		HiRes::drawText(_out, fSmall, 980, ly, Res.SKILL_NAMES[Res.NEW_CHAR_SKILLS[c._sel]], 240, 240, 240);
+		ly += 24;
+	}
+	if (Res.NEW_CHAR_RACE_SKILLS[c._race] >= 0)
+		HiRes::drawText(_out, fSmall, 980, ly, Res.SKILL_NAMES[Res.NEW_CHAR_RACE_SKILLS[c._race]], 240, 240, 240);
+
+	// Windows of the dialog (name entry, attribute swap) stand over the screen
+	if (!_overlays.empty()) {
+		HiRes::fillRect(_out, Common::Rect(0, 0, HI_WIDTH, HI_HEIGHT), 0, 0, 0, 130);
+		hudOverlays(Common::Rect(0, 0, HI_WIDTH, HI_HEIGHT));
 	}
 }
 

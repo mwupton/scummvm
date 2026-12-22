@@ -184,6 +184,8 @@ bool Screen::layoutWanted(bool &fullScreen) {
 	// Any open dialog window is shown at its original size over the view.
 	// A window covering the whole screen means a full-screen display
 	for (Window *win : _vm->_windows->getStack()) {
+		if (_create._on && (win == &(*_vm->_windows)[0] || win == &(*_vm->_windows)[32]))
+			continue;
 		Common::Rect b = win->getBounds();
 		b.clip(Common::Rect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT));
 		if (b.isEmpty())
@@ -194,7 +196,9 @@ bool Screen::layoutWanted(bool &fullScreen) {
 	}
 	if (_overlays.empty())
 		_hiBtns.clear();
-	// The party screens without a window (character creation) show the whole original screen
+	if (_create._on)
+		return true;
+	// The party screens without a window show the whole original screen
 	if (_partyScreen && _overlays.empty())
 		return false;
 	return !fullScreen;

@@ -202,6 +202,26 @@ private:
 	int _classicDepth;
 public:
 	bool _partyScreen;	// the party and character creation screens are drawn in the new style
+	/**
+	 * What the character creation dialog shows, for the redrawn screen
+	 */
+	struct HiCreate {
+		bool _on;
+		int _attr[7];
+		bool _allowed[10];
+		int _sel, _race, _sex, _index, _total, _swap;
+		int _diceFrame[3];
+		Common::Point _dicePos[3];
+		Common::Point _diceSize;
+		Character *_char;
+		HiCreate() : _on(false), _sel(-1), _race(0), _sex(0), _index(0), _total(0), _swap(-1), _char(nullptr) {
+			for (int i = 0; i < 7; ++i) _attr[i] = 0;
+			for (int i = 0; i < 10; ++i) _allowed[i] = false;
+			for (int i = 0; i < 3; ++i) _diceFrame[i] = 0;
+		}
+	} _create;
+	bool createWanted();
+	void renderCreate();
 private:
 	Common::Array<Common::Rect> _overlays;
 	uint32 _hudLastUpdate;

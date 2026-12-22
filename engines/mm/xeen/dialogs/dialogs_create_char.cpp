@@ -106,6 +106,7 @@ void CreateCharacterDialog::execute() {
 
 	Mode oldMode = _vm->_mode;
 	_vm->_mode = MODE_4;
+	screen._create._on = screen.createWanted();
 
 	// Load the background
 	screen.loadBackground("create.raw");
@@ -165,8 +166,10 @@ void CreateCharacterDialog::execute() {
 
 		// Animate the dice until a user action occurs
 		_buttonValue = 0;
-		while (!_vm->shouldExit() && !_buttonValue)
+		while (!_vm->shouldExit() && !_buttonValue) {
+			syncScreen(race, sex, selectedClass, charIndex, freeCharList);
 			drawDice();
+		}
 
 		// Handling for different actions
 		if (_buttonValue == Common::KEYCODE_ESCAPE)
@@ -287,7 +290,29 @@ void CreateCharacterDialog::execute() {
 		printSelectionArrow(selectedClass);
 	} while (!_vm->shouldExit() && _buttonValue != Common::KEYCODE_ESCAPE);
 
+	screen._create._on = false;
+	screen._create._char = nullptr;
 	_vm->_mode = oldMode;
+}
+
+void CreateCharacterDialog::syncScreen(int race, int sex, int selectedClass, int charIndex, const Common::Array<int> &freeCharList) {
+	Screen::HiCreate &c = _vm->_screen->_create;
+	if (!c._on || charIndex < 0 || charIndex >= (int)freeCharList.size())
+		return;
+	c._race = race;
+	c._sex = sex;
+	c._index = charIndex;
+	c._total = freeCharList.size();
+	c._sel = (selectedClass >= 0 && selectedClass < TOTAL_CLASSES && _allowedClasses[selectedClass]) ? selectedClass : -1;
+	for (int i = 0; i < 7; ++i)
+		c._attr[i] = _attribs[i];
+	for (int i = 0; i < 10; ++i)
+		c._allowed[i] = _allowedClasses[i];
+	for (int i = 0; i < 3; ++i) {
+		c._diceFrame[i] = _diceFrame[i];
+		c._dicePos[i] = _dicePos[i];
+	}
+	c._char = &_vm->_party->_roster[freeCharList[charIndex]];
 }
 
 void CreateCharacterDialog::loadButtons() {
@@ -536,11 +561,13 @@ bool CreateCharacterDialog::swapAttributes(int keycode) {
 	assert(srcAttrib >= 0);
 
 	_vm->_mode = MODE_86;
+	_vm->_screen->_create._swap = srcAttrib;
 	_icons.draw(w, srcAttrib * 2 + 11, Common::Point(
 		_buttons[srcAttrib + 5]._bounds.left, _buttons[srcAttrib + 5]._bounds.top));
 	w.update();
 
 	int destAttrib = exchangeAttribute(srcAttrib);
+	_vm->_screen->_create._swap = -1;
 	if (destAttrib != -1) {
 		_icons.draw(w, destAttrib * 2 + 11, Common::Point(
 			_buttons[destAttrib + 5]._bounds.left,

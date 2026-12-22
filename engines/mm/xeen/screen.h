@@ -134,6 +134,8 @@ struct HiArtDraw {
 	HiArtDraw() : _btn(false), _night(false), _dim(false), _wide(false), _img(nullptr), _ix(0), _iy(0), _flip(false), _fac16(16), _res(4) {}
 };
 
+void drawNineSlice(Graphics::ManagedSurface &dst, const HiImage &img, const Common::Rect &r, int m, int shadowAlpha, const Common::Rect *clip);
+
 struct HiTextCell {
 	Common::Rect _r;				// game pixels of the character cell
 	Common::Array<byte> _bg;		// what was under it
@@ -200,6 +202,34 @@ private:
 	bool _baseCacheValid;
 	bool _layoutActive;
 	int _classicDepth;
+public:
+	Common::Array<Common::Rect> _monRects;	// where original monsters were drawn this frame
+	Common::Rect _panelRect;
+	int _panelM = 56;
+	bool _skinPanel = false;	// windows are drawn on the painted parchment panel
+	bool inButtonPlate(int gx, int gy) const;
+	bool _partyScreen;	// the party and character creation screens are drawn in the new style
+	/**
+	 * What the character creation dialog shows, for the redrawn screen
+	 */
+	struct HiCreate {
+		bool _on;
+		int _attr[7];
+		bool _allowed[10];
+		int _sel, _race, _sex, _index, _total, _swap;
+		int _diceFrame[3];
+		Common::Point _dicePos[3];
+		Common::Point _diceSize;
+		Character *_char;
+		HiCreate() : _on(false), _sel(-1), _race(0), _sex(0), _index(0), _total(0), _swap(-1), _char(nullptr) {
+			for (int i = 0; i < 7; ++i) _attr[i] = 0;
+			for (int i = 0; i < 10; ++i) _allowed[i] = false;
+			for (int i = 0; i < 3; ++i) _diceFrame[i] = 0;
+		}
+	} _create;
+	bool createWanted();
+	void renderCreate();
+private:
 	Common::Array<Common::Rect> _overlays;
 	uint32 _hudLastUpdate;
 	byte nearestColor(const byte *pal, int r, int g, int b) const;
@@ -365,6 +395,7 @@ public:
 	 * Returns true when the game is shown in the 1280x720 true colour mode
 	 */
 	bool isHires() const { return _hires; }
+	const HiImage *cursorArt(Common::Point &off) { return artFrame("mouse.icn", 0, off); }
 
 	/**
 	 * Returns true if the redrawn art is wanted by the settings
@@ -492,6 +523,7 @@ public:
 	 * in its original window, with the selected cell of the keyboard cursor
 	 */
 	bool _hudCharSheet;
+	bool _hudSubDialog = false;	///< a window (such as the awards list) is open over the character sheet
 	int _hudCharCursor;
 
 	/**

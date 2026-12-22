@@ -27,6 +27,7 @@
 #include "mm/xeen/xeen.h"
 #include "mm/xeen/events.h"
 #include "mm/xeen/screen.h"
+#include "mm/xeen/hires.h"
 
 namespace MM {
 namespace Xeen {
@@ -41,6 +42,42 @@ EventsManager::~EventsManager() {
 }
 
 void EventsManager::setCursor(int cursorId) {
+	if (cursorId == 0 && _vm->_screen && _vm->_screen->isHires()) {
+		// The redrawn pointer, about 24x29 pixels with its tip at the top left
+		Common::Point off;
+		const HiImage *img = _vm->_screen->cursorArt(off);
+		if (img && img->isValid()) {
+			const int w = 24, h = 29;
+			const HiImage::Level &lv = img->_lv[0];
+			Graphics::ManagedSurface surf(w, h, Graphics::PixelFormat(4, 8, 8, 8, 8, 16, 8, 0, 24));
+			for (int y = 0; y < h; ++y) {
+				uint32 *d = (uint32 *)surf.getBasePtr(0, y);
+				const int y0 = y * lv._h / h, y1 = MAX(y0 + 1, (y + 1) * lv._h / h);
+				for (int x = 0; x < w; ++x) {
+					const int x0 = x * lv._w / w, x1 = MAX(x0 + 1, (x + 1) * lv._w / w);
+					uint32 a = 0, r = 0, g = 0, b = 0, n = 0;
+					for (int sy = y0; sy < y1; ++sy)
+						for (int sx = x0; sx < x1; ++sx) {
+							const uint32 v = lv._px[sy * lv._w + sx];
+							a += v >> 24; r += (v >> 16) & 255; g += (v >> 8) & 255; b += v & 255;
+							++n;
+						}
+					// The picture is premultiplied; the cursor wants straight alpha
+					a /= n;
+					r /= n; g /= n; b /= n;
+					if (a) {
+						r = MIN<uint32>(255, r * 255 / a);
+						g = MIN<uint32>(255, g * 255 / a);
+						b = MIN<uint32>(255, b * 255 / a);
+					}
+					d[x] = (a << 24) | (r << 16) | (g << 8) | b;
+				}
+			}
+			CursorMan.replaceCursor(surf, 0, 0, 0);
+			showCursor();
+			return;
+		}
+	}
 	XSurface cursor;
 	_sprites.draw(cursor, cursorId, Common::Point(0, 0), SPRFLAG_RESIZE);
 

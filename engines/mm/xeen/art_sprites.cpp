@@ -90,14 +90,22 @@ bool Screen::artBegin(const Shared::Xeen::SpriteResource *res, const Shared::Xee
 	// Where on the screen is the destination?
 	const byte *base = (const byte *)getPixels();
 	const ptrdiff_t off = (const byte *)dest.getPixels() - base;
-	if (off < 0 || off >= (ptrdiff_t)pitch * h)
+	if (off < 0 || off >= (ptrdiff_t)pitch * h) {
+		if (res->filename().baseName().hasSuffixIgnoreCase(".mon")) {
+			// Original monsters are drawn into another buffer and show as stray pixels: remember where
+			const Common::Point fs = res->getFrameSize(frame);
+			if (_monRects.size() > 40)
+				_monRects.remove_at(0);
+			_monRects.push_back(Common::Rect(pos.x - 3, pos.y - 3, pos.x + fs.x + 3, pos.y + fs.y + 3));
+		}
 		return false;
+	}
 	const int ox = (int)(off % pitch), oy = (int)(off / pitch);
 
 	const Common::String name = lowerName(res->filename().baseName());
 	Common::Point aoff;
 	const HiImage *img = artFrame(name, frame, aoff);
-	if (!img)
+	if (!img && !(_partyScreen && _btnDraw))
 		return false;
 
 	if (_btnDraw && !(flags & Shared::Xeen::SPRFLAG_RESIZE)) {
@@ -114,6 +122,8 @@ bool Screen::artBegin(const Shared::Xeen::SpriteResource *res, const Shared::Xee
 		if (!have && _hiBtns.size() < 64)
 			_hiBtns.push_back(br);
 	}
+	if (!img)
+		return false;
 	const int RES = name.hasSuffix(".til") ? 12 : 4;
 	const Common::Point fs = res->getFrameSize(frame);
 	const int px = pos.x + ox, py = pos.y + oy;
@@ -349,12 +359,42 @@ void Screen::applyText(const Graphics::ManagedSurface &base, const Common::Rect 
 	// The end of the previous word: a word that goes on right behind it (the coloured hot key letter
 	// and the rest of the word) is set directly after it
 	int prevRight = -1000, prevTop = -1000, prevEndPx = 0;
+	if (_partyScreen) {
+		// "Create E": the first letter of the next label was written in the same run
+		for (int i = 0; i < (int)_textRuns.size(); ++i) {
+			HiTextRun *run = _textRuns[i];
+			const uint n = run->_text.size();
+			if (n < 3 || (run->_cells.size() != n && run->_cells.size() != n - 1) || run->_text[n - 2] != ' ' || run->_cells[0]._r.top < 100)
+				continue;
+			const uint nc = run->_cells.size();
+			HiTextRun *tail = new HiTextRun();
+			tail->_cells.push_back(run->_cells[nc - 1]);
+			tail->_text = Common::String(run->_text.c_str() + n - 1);
+			tail->_color = run->_color;
+			tail->_reduced = run->_reduced;
+			tail->_endX = run->_endX;
+			run->_endX = run->_cells[nc - 2]._r.right;
+			run->_cells.resize(nc - (nc == n ? 2 : 1));
+			run->_text = Common::String(run->_text.c_str(), n - 2);
+			_textRuns.insert_at(i + 1, tail);
+		}
+	}
+	// The party screen sets its labels apart from where they were written: all the old glyphs
+	// are taken off first and the new text goes on afterwards
+	for (int pass = 0; pass < (_partyScreen ? 2 : 1); ++pass) {
+	const bool doRestore = !_partyScreen || pass == 0, doDraw = !_partyScreen || pass == 1;
+	prevRight = -1000;
+	prevTop = -1000;
+	prevEndPx = 0;
 	for (int i = 0; i < (int)_textRuns.size(); ++i) {
 		HiTextRun *run = _textRuns[i];
 		Common::Rect box = run->_cells[0]._r;
 		for (uint k = 1; k < run->_cells.size(); ++k)
 			box.extend(run->_cells[k]._r);
 		if (box.findIntersectingRect(game).isEmpty())
+			continue;
+		// Text of the screen under a window is drawn by that screen itself
+		if (_create._on && !game.contains(box))
 			continue;
 
 		// Still the original glyphs?
@@ -370,7 +410,7 @@ void Screen::applyText(const Graphics::ManagedSurface &base, const Common::Rect 
 		}
 		if (bad * 2 > total) {
 			// Only the screen itself shows that the text is gone, the other surfaces are copies
-			if ((const void *)&base == (const void *)this) {
+			if ((const void *)&base == (const void *)this && !_partyScreen) {
 				delete run;
 				_textRuns.remove_at(i--);
 			}
@@ -378,7 +418,7 @@ void Screen::applyText(const Graphics::ManagedSurface &base, const Common::Rect 
 		}
 
 		// Put back what was under the glyphs
-		for (uint k = 0; k < run->_cells.size(); ++k) {
+		for (uint k = 0; doRestore && k < run->_cells.size(); ++k) {
 			const HiTextCell &c = run->_cells[k];
 			Common::Array<byte> isCore(72, 0);
 			for (uint j = 0; j < c._core.size(); ++j)
@@ -389,6 +429,23 @@ void Screen::applyText(const Graphics::ManagedSurface &base, const Common::Rect 
 					if (!game.contains(Common::Point(gx, gy)))
 						continue;
 					const byte idx = isCore[y * 8 + x] ? c._bg[y * 8 + x] : *(const byte *)base.getBasePtr(gx, gy);
+					if (_skinPanel) {
+						// Text on a button picture: the picture is already there
+						bool onArt = false;
+						for (uint q = 0; q < _artDraws.size() && !onArt; ++q)
+							onArt = _artDraws[q]->_btn && _artDraws[q]->_foot.contains(gx, gy);
+						if (onArt)
+							continue;
+					}
+					if (_skinPanel && _skinBg[idx] && !inButtonPlate(gx, gy)) {
+						// The parchment shows here: put it back
+						if (const HiImage *parch = _art.image("ui/window_parchment.png")) {
+							const Common::Rect cell(ox + (gx - game.left) * scale, oy + (gy - game.top) * scale,
+								ox + (gx - game.left + 1) * scale, oy + (gy - game.top + 1) * scale);
+							drawNineSlice(_out, *parch, _panelRect, _panelM, 0, &cell);
+						}
+						continue;
+					}
 					const uint32 col = skinColor(idx, gx, gy);
 					for (int sy = 0; sy < scale; ++sy) {
 						uint32 *d = (uint32 *)_out.getBasePtr(ox + (gx - game.left) * scale, oy + (gy - game.top) * scale + sy);
@@ -399,6 +456,8 @@ void Screen::applyText(const Graphics::ManagedSurface &base, const Common::Rect 
 			}
 		}
 
+		if (!doDraw)
+			continue;
 		// The text, with the pack font
 		const HiFont *f = run->_reduced ? fontSmall : font;
 		uint32 col = _palArgb[run->_color];
@@ -425,15 +484,53 @@ void Screen::applyText(const Graphics::ManagedSurface &base, const Common::Rect 
 			tx = ox + ((boxMid2 * scale) - (game.left * 2 * scale)) / 2 - textW / 2;
 		if (run->_cells[0]._r.left == prevRight && run->_cells[0]._r.top == prevTop)
 			tx = prevEndPx;
+		if (_partyScreen) {
+			// Labels under the buttons are centred on their button
+			auto owner = [&](const HiTextRun *o) -> int {
+				const Common::Rect &orc = o->_cells[0]._r;
+				const int mid = (orc.left + o->_endX) / 2;
+				int best = -1, bestD = 1000;
+				for (uint bi = 0; bi < _hiBtns.size(); ++bi) {
+					const Common::Rect &bb = _hiBtns[bi];
+					if (orc.top < bb.bottom - 2 || orc.top > bb.bottom + 14)
+						continue;
+					const int d = abs(mid - (bb.left + bb.right) / 2);
+					if (d < bestD) {
+						bestD = d;
+						best = bi;
+					}
+				}
+				return bestD <= 24 ? best : -1;
+			};
+			const int bi = owner(run);
+			if (bi >= 0) {
+				const Common::Rect &b = _hiBtns[bi];
+				const Common::Rect &rc = run->_cells[0]._r;
+				int total = 0, before = 0;
+				for (uint j = 0; j < _textRuns.size(); ++j) {
+					const HiTextRun *o = _textRuns[j];
+					if (abs(o->_cells[0]._r.top - rc.top) > 2 || owner(o) != bi)
+						continue;
+					const int w = HiRes::textWidth(o->_reduced ? fontSmall : font, o->_text);
+					total += w;
+					if (o->_cells[0]._r.left < rc.left)
+						before += w;
+				}
+				tx = ox + ((b.left + b.right) * scale - (game.left * 2 * scale)) / 2 - total / 2 + before;
+			}
+		}
 		prevRight = run->_endX;
 		prevTop = run->_cells[0]._r.top;
 		prevEndPx = tx + textW;
 		const int cy = oy + (run->_cells[0]._r.top - game.top) * scale + scale * 9 / 2;
 		HiRes::drawText(_out, f, tx, cy - f->_ch / 2, run->_text, (col >> 16) & 0xFF, (col >> 8) & 0xFF, col & 0xFF, false);
 	}
+	}
 }
 
 void Screen::pruneButtons() {
+	if (_partyScreen)
+		return;
 	// A button is only there while its picture is still on the screen
 	for (int i = (int)_artDraws.size() - 1; i >= 0; --i) {
 		HiArtDraw *d = _artDraws[i];
@@ -486,7 +583,7 @@ void Screen::applyArt(const Graphics::ManagedSurface &base, const Common::Rect &
 		}
 		// Inside a dialog the parchment can share colours with a picture that is gone: a picture
 		// that is only partly there is not shown
-		if (_skinOn && bad * 40 > d->_core.size()) {
+		if (_skinOn && !d->_btn && bad * 40 > d->_core.size()) {
 			valid[i] = 0;
 			continue;
 		}
@@ -535,8 +632,13 @@ void Screen::applyArt(const Graphics::ManagedSurface &base, const Common::Rect &
 			for (int gx = inter.left; gx < inter.right; ++gx) {
 				const int fi = (gy - d->_foot.top) * fw + (gx - d->_foot.left);
 				// Inside a dialog: something else was drawn over this pixel after the picture
-				if (core[fi] && !_skinOn && newest[gy * SCREEN_WIDTH + gx] <= i && *(const byte *)base.getBasePtr(gx, gy) != cval[fi])
-					continue;
+				if (core[fi] && !_skinOn && newest[gy * SCREEN_WIDTH + gx] <= i && *(const byte *)base.getBasePtr(gx, gy) != cval[fi]) {
+					bool monster = false;
+					for (uint q = 0; q < _monRects.size() && !monster; ++q)
+						monster = _monRects[q].contains(gx, gy);
+					if (!monster)
+						continue;
+				}
 				if (_skinOn && (core[fi] ? *(const byte *)base.getBasePtr(gx, gy) != cval[fi] : *(const byte *)base.getBasePtr(gx, gy) != d->_bg[fi]))
 					continue;
 				const byte idx = core[fi] ? d->_bg[fi] : *(const byte *)base.getBasePtr(gx, gy);
@@ -602,6 +704,20 @@ void Screen::applyArt(const Graphics::ManagedSurface &base, const Common::Rect &
 						if (!sa && !core[fi]) {
 							// nothing of this picture here, keep what is already there
 							continue;
+						}
+						if (core[fi] && !layered && !_artKeep && sa / taps < 64) {
+							// The original sprite had a pixel here but the new picture has none, and what
+							// lay behind was not redrawn: take the colour of the nearest finished pixel to the left
+							for (int k = 1; k <= 6; ++k) {
+								const int nx = gx - k;
+								if (nx < game.left)
+									break;
+								const int nfi = fi - k;
+								if (nx >= d->_foot.left && core[nfi])
+									continue;
+								c = ((const uint32 *)_out.getBasePtr(ox + (nx - game.left) * scale + sx, oy + (gy - game.top) * scale + sy))[0];
+								break;
+							}
 						}
 						if (sa) {
 							const uint32 a = sa / taps;

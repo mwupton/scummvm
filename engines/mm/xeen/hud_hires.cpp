@@ -228,7 +228,7 @@ void Screen::updateHires() {
 	if (mode != HM_CLASSIC && !changed && now >= _hiLastDraw) {
 		// Only compose again when something shows a change: the game screen, the
 		// mouse, an animation, or after a while (the clock and so on)
-		bool animated = !_monsterDraws.empty() || !_dying.empty() || !_dirtyRects.empty()
+		bool animated = _create._on || !_monsterDraws.empty() || !_dying.empty() || !_dirtyRects.empty()
 			|| _mouse != _hiLastMouse || _mouseDown != _hiLastDown;
 		for (int i = 0; i < 40 && !animated; ++i)
 			animated = now < _flashUntil[i];
@@ -260,7 +260,10 @@ void Screen::updateHires() {
 	default:
 		_layoutActive = true;
 		_hudLastUpdate = 0;
-		renderHud();
+		if (_create._on)
+			renderCreate();
+		else
+			renderHud();
 		break;
 	}
 
@@ -653,6 +656,65 @@ void Screen::hudView(const Common::Rect &view) {
 	}
 }
 
+// A picture drawn in nine parts: corners 1:1, edges and middle stretched. Premultiplied over what is there,
+// or as a black silhouette with the given alpha (shadow)
+void drawNineSlice(Graphics::ManagedSurface &dst, const HiImage &img, const Common::Rect &r, int m, int shadowAlpha, const Common::Rect *clip) {
+	const HiImage::Level &lv = img._lv[0];
+	const int w = r.width(), h = r.height();
+	if (w < 2 || h < 2 || !lv._w)
+		return;
+	const int mx = MIN(m, w / 2), my = MIN(m, h / 2);
+	// Source column and row of an output pixel
+	int y0 = 0, y1 = h, x0 = 0, x1 = w;
+	if (clip) {
+		y0 = MAX(0, clip->top - r.top);
+		y1 = MIN(h, clip->bottom - r.top);
+		x0 = MAX(0, clip->left - r.left);
+		x1 = MIN(w, clip->right - r.left);
+	}
+	for (int y = y0; y < y1; ++y) {
+		const int dy = r.top + y;
+		if (dy < 0 || dy >= dst.h)
+			continue;
+		int sy;
+		if (y < my)
+			sy = y * m / my;
+		else if (y >= h - my)
+			sy = lv._h - m + (y - (h - my)) * m / my;
+		else
+			sy = m + (y - my) * (lv._h - 2 * m) / MAX(1, h - 2 * my);
+		const uint32 *srow = &lv._px[(size_t)CLIP(sy, 0, lv._h - 1) * lv._w];
+		uint32 *d = (uint32 *)dst.getBasePtr(0, dy);
+		for (int x = x0; x < x1; ++x) {
+			const int dx = r.left + x;
+			if (dx < 0 || dx >= dst.w)
+				continue;
+			int sx;
+			if (x < mx)
+				sx = x * m / mx;
+			else if (x >= w - mx)
+				sx = lv._w - m + (x - (w - mx)) * m / mx;
+			else
+				sx = m + (x - mx) * (lv._w - 2 * m) / MAX(1, w - 2 * mx);
+			const uint32 v = srow[CLIP(sx, 0, lv._w - 1)];
+			uint32 a = v >> 24;
+			if (!a)
+				continue;
+			const uint32 o = d[dx];
+			if (shadowAlpha) {
+				a = a * shadowAlpha >> 8;
+				d[dx] = 0xFF000000 | ((((o >> 16) & 255) * (255 - a) / 255) << 16) | ((((o >> 8) & 255) * (255 - a) / 255) << 8) | (((o & 255) * (255 - a) / 255));
+			} else {
+				const uint32 ia = 255 - a;
+				const uint32 rr = ((v >> 16) & 255) + ((o >> 16) & 255) * ia / 255;
+				const uint32 gg = ((v >> 8) & 255) + ((o >> 8) & 255) * ia / 255;
+				const uint32 bb = (v & 255) + (o & 255) * ia / 255;
+				d[dx] = 0xFF000000 | (MIN(rr, 255u) << 16) | (MIN(gg, 255u) << 8) | MIN(bb, 255u);
+			}
+		}
+	}
+}
+
 void Screen::hudOverlays(const Common::Rect &view) {
 	if (_overlays.empty())
 		return;
@@ -663,7 +725,7 @@ void Screen::hudOverlays(const Common::Rect &view) {
 	const bool infoBelow = _hudSpellCaster != nullptr || _hudItemCharacter != nullptr;
 	const int availH = view.height() - (infoBelow ? 216 : 0);
 	int scale = 3;
-	while (scale > 2 && (box.width() * scale > view.width() - 16 || box.height() * scale > availH))
+	while (scale > 2 && (box.width() * scale > view.width() - 64 || box.height() * scale > availH - 48))
 		--scale;
 	_ovlScale = scale;
 	int ox = view.left + view.width() / 2 - (box.left + box.right) * scale / 2;
@@ -672,9 +734,40 @@ void Screen::hudOverlays(const Common::Rect &view) {
 	oy = CLIP(oy, 4 - box.top * scale, HI_HEIGHT - 4 - box.bottom * scale);
 	_ovlOrigin = Common::Point(ox, oy);
 
+	// All the panels first, so that a window beside another never covers its buttons.
+	// The windows of one dialog (awards list and its buttons) share a single panel
+	Common::Array<Common::Rect> panelSrc;
+	if (_hudSubDialog)
+		panelSrc.push_back(box);
+	else
+		panelSrc = _overlays;
+	if (const HiImage *parch0 = _art.image("ui/window_parchment.png")) {
+		for (const Common::Rect &r : panelSrc) {
+			const Common::Rect dest(ox + r.left * scale, oy + r.top * scale, ox + r.right * scale, oy + r.bottom * scale);
+			const Common::Rect panel(dest.left - 24, dest.top - 24, dest.right + 24, dest.bottom + 24);
+			const int m = MIN(56, MIN(panel.width(), panel.height()) / 2);
+			for (int k = 0; k < 4; ++k) {
+				const Common::Rect sh(panel.left + 3 + (k & 1) * 6, panel.top + 3 + (k >> 1) * 6, panel.right + 3 + (k & 1) * 6, panel.bottom + 3 + (k >> 1) * 6);
+				drawNineSlice(_out, *parch0, sh, m, 29 * 256 / 100, nullptr);
+			}
+		}
+		for (const Common::Rect &r : panelSrc) {
+			const Common::Rect dest(ox + r.left * scale, oy + r.top * scale, ox + r.right * scale, oy + r.bottom * scale);
+			const Common::Rect panel(dest.left - 24, dest.top - 24, dest.right + 24, dest.bottom + 24);
+			drawNineSlice(_out, *parch0, panel, MIN(56, MIN(panel.width(), panel.height()) / 2), 0, nullptr);
+		}
+	}
 	for (const Common::Rect &r : _overlays) {
 		const Common::Rect dest(ox + r.left * scale, oy + r.top * scale, ox + r.right * scale, oy + r.bottom * scale);
-		HiRes::fillRect(_out, Common::Rect(dest.left + 6, dest.top + 8, dest.right + 6, dest.bottom + 8), 0, 0, 0, 120);
+		const HiImage *parch = _art.image("ui/window_parchment.png");
+		if (parch) {
+			const Common::Rect pd = _hudSubDialog ? Common::Rect(ox + box.left * scale, oy + box.top * scale, ox + box.right * scale, oy + box.bottom * scale) : dest;
+			_panelRect = Common::Rect(pd.left - 24, pd.top - 24, pd.right + 24, pd.bottom + 24);
+			_panelM = MIN(56, MIN(_panelRect.width(), _panelRect.height()) / 2);
+		} else {
+			HiRes::fillRect(_out, Common::Rect(dest.left + 6, dest.top + 8, dest.right + 6, dest.bottom + 8), 0, 0, 0, 120);
+		}
+		_skinPanel = parch != nullptr;
 		// The window's background is repainted as the parchment of the character sheet.
 		// It is the colours that fill most of the window
 		int hist[256];
@@ -714,6 +807,10 @@ void Screen::hudOverlays(const Common::Rect &view) {
 			for (int sy = 0; sy < scale; ++sy) {
 				uint32 *d = (uint32 *)_out.getBasePtr(dest.left, dest.top + y * scale + sy);
 				for (int x = 0; x < r.width(); ++x) {
+					if (_skinPanel && (x < 9 || y < 14 || x >= r.width() - 9 || y >= r.height() - 12))
+						continue;	// the old frame of the window
+					if (_skinPanel && _skinBg[s[x]] && !(!_partyScreen && inButtonPlate(r.left + x, r.top + y)))
+						continue;	// the parchment shows through
 					const uint32 c = skinColor(s[x], r.left + x, r.top + y);
 					for (int sx = 0; sx < scale; ++sx)
 						d[x * scale + sx] = c;
@@ -728,10 +825,21 @@ void Screen::hudOverlays(const Common::Rect &view) {
 			const Common::Rect &b = _hiBtns[i];
 			const Common::Rect bd(ox + (b.left - 2) * scale, oy + (b.top - 2) * scale, ox + (b.right + 2) * scale, oy + (b.bottom + 2) * scale);
 			const bool hot = _hiBtnHot == (int)i;
-			HiRes::frameRect(_out, bd, hot ? 255 : GOLD_R, hot ? 236 : GOLD_G, hot ? 170 : GOLD_B, 255, hot ? 3 : 2);
+			if (hot || !_partyScreen)
+				HiRes::frameRect(_out, bd, hot ? 255 : GOLD_R, hot ? 236 : GOLD_G, hot ? 170 : GOLD_B, 255, hot ? 3 : 2);
 		}
-		HiRes::frameRect(_out, dest.findIntersectingRect(Common::Rect(0, 0, HI_WIDTH, HI_HEIGHT)), GOLD_R, GOLD_G, GOLD_B, 255, 2);
+		if (!_skinPanel)
+			HiRes::frameRect(_out, dest.findIntersectingRect(Common::Rect(0, 0, HI_WIDTH, HI_HEIGHT)), GOLD_R, GOLD_G, GOLD_B, 255, 2);
 	}
+}
+
+bool Screen::inButtonPlate(int gx, int gy) const {
+	for (uint i = 0; i < _hiBtns.size(); ++i) {
+		const Common::Rect &b = _hiBtns[i];
+		if (gx >= b.left - 2 && gx < b.right + 2 && gy >= b.top - 2 && gy < b.bottom + 2)
+			return true;
+	}
+	return false;
 }
 
 uint32 Screen::skinColor(byte idx, int gx, int gy) const {
@@ -757,7 +865,21 @@ uint32 Screen::skinColor(byte idx, int gx, int gy) const {
 }
 
 Common::Point Screen::hudMouseToGame(const Common::Point &pt) const {
-	if (_hudCharacter && _hudCharSheet && !_hudItemCharacter && !_hudSpellCaster) {
+	if (_create._on) {
+		for (int i = (int)_overlays.size() - 1; i >= 0; --i) {
+			const Common::Rect &r = _overlays[i];
+			const int sc = _ovlScale;
+			const Common::Rect dest(_ovlOrigin.x + r.left * sc, _ovlOrigin.y + r.top * sc, _ovlOrigin.x + r.right * sc, _ovlOrigin.y + r.bottom * sc);
+			if (dest.contains(pt))
+				return Common::Point((pt.x - _ovlOrigin.x) / sc, (pt.y - _ovlOrigin.y) / sc);
+		}
+		for (const HudZone &z : _hiZones) {
+			if (z._rect.contains(pt))
+				return z._target;
+		}
+		return Common::Point(-1, -1);
+	}
+	if (_hudCharacter && _hudCharSheet && !_hudSubDialog && !_hudItemCharacter && !_hudSpellCaster) {
 		for (const HudZone &z : _hiZones) {
 			if (z._rect.contains(pt))
 				return z._target;
@@ -858,16 +980,16 @@ bool Screen::drawFaceArt(const Character &c, int left, int top, int size) {
 	if (!_art.hasPack() || !c._faceSprites)
 		return false;
 	int frame = Res.FACE_CONDITION_FRAMES[const_cast<Character &>(c).worstCondition()];
-	Common::String name;
-	if (frame > 4) {
-		frame -= 5;
-		name = "dse.fac";
-	} else {
-		name = c._faceSprites->filename().baseName();
-		name.toLowercase();
-	}
+	Common::String name = c._faceSprites->filename().baseName();
+	name.toLowercase();
 	Common::Point off;
 	const HiImage *img = artFrame(name, frame, off);
+	if (!img && frame > 4) {
+		// Not in the person's own file: the shared dead, stone and eradicated faces
+		frame -= 5;
+		name = "dse.fac";
+		img = artFrame(name, frame, off);
+	}
 	if (!img)
 		return false;
 	HiRes::drawScaled(_out, *img, left, top, size, HiDrawParams(), Common::Rect(0, 0, _out.w, _out.h));
@@ -1192,8 +1314,16 @@ void Screen::renderHud() {
 
 	buildComp();
 	const Common::Rect view = hiRect("view");
-	hudView(view);
-	hudMonsters(view, now);
+	if (_partyScreen) {
+		// The party screens stand on a dark panel instead of the world
+		for (int y = view.top; y < view.bottom; ++y) {
+			const int t = (y - view.top) * 256 / view.height();
+			HiRes::fillRect(_out, Common::Rect(view.left, y, view.right, y + 1), 40 - t * 22 / 256, 46 - t * 26 / 256, 66 - t * 34 / 256);
+		}
+	} else {
+		hudView(view);
+		hudMonsters(view, now);
+	}
 
 	// Under a window the last picture of the world stays, a little darker
 	const bool covered = !_overlays.empty() || _hudMapActive || _hudJournalActive || _hudTeleportActive || (_hudCharacter && _hudCharSheet);
@@ -1234,7 +1364,7 @@ void Screen::renderHud() {
 		hudJournal(view);
 	else if (_hudTeleportActive)
 		hudTeleport(view);
-	else if (_hudCharacter && _hudCharSheet && !_hudItemCharacter && !_hudSpellCaster)
+	else if (_hudCharacter && _hudCharSheet && !_hudSubDialog && !_hudItemCharacter && !_hudSpellCaster)
 		hudCharSheet(view);
 	else {
 		hudOverlays(view);
@@ -1262,6 +1392,17 @@ const int BLUE_R = 40, BLUE_G = 70, BLUE_B = 170;
 }
 
 void Screen::hudPanel(const Common::Rect &P) {
+	if (const HiImage *parch = _art.image("ui/window_parchment.png")) {
+		const bool big = P.width() > 800;
+		const Common::Rect panel(P.left - (big ? 12 : 16), P.top - (big ? 8 : 16), P.right + (big ? 12 : 16), P.bottom + (big ? 8 : 16));
+		const int m = MIN(56, MIN(panel.width(), panel.height()) / 2);
+		for (int k = 0; k < 4; ++k) {
+			const Common::Rect sh(panel.left + 3 + (k & 1) * 6, panel.top + 3 + (k >> 1) * 6, panel.right + 3 + (k & 1) * 6, panel.bottom + 3 + (k >> 1) * 6);
+			drawNineSlice(_out, *parch, sh, m, 29 * 256 / 100, nullptr);
+		}
+		drawNineSlice(_out, *parch, panel, m, 0, nullptr);
+		return;
+	}
 	HiRes::fillRect(_out, Common::Rect(P.left + 6, P.top + 8, P.right + 6, P.bottom + 8), 0, 0, 0, 110);
 	for (int y = 0; y < P.height(); ++y) {
 		const int t = y * 40 / P.height();
@@ -1693,6 +1834,141 @@ void Screen::hudCharSheet(const Common::Rect &view) {
 		HiRes::frameRect(_out, b, 220, 170, 70, 255, 2);
 		HiRes::drawTextCentered(_out, fHead, b.left + b.width() / 2, b.top + 9, BUTTONS[i].label, 255, 236, 170);
 		zone(b, -1, BUTTONS[i].tx, BUTTONS[i].ty);
+	}
+}
+
+} // End of namespace Xeen
+} // End of namespace MM
+
+namespace MM {
+namespace Xeen {
+
+bool Screen::createWanted() {
+	return _hires && _art.hasPack() && _art.image("screens/create_bg.png") != nullptr;
+}
+
+void Screen::renderCreate() {
+	const HiImage *bg = _art.image("screens/create_bg.png");
+	HiRes::blit(_out, *bg, 0, 0);
+	_hiZones.clear();
+	const HiFont *fTitle = hf("b18"), *fName = hf("b15"), *fSmall = hf("r12"), *fBig = hf("b18");
+	const HiCreate &c = _create;
+
+	// A button picture from create.icn, pressed while the mouse holds it
+	auto frameImg = [&](int frame) -> const HiImage * {
+		Common::Point off;
+		return artFrame("create.icn", frame, off);
+	};
+	auto zone = [&](const Common::Rect &r, int ox, int oy) {
+		HudZone z;
+		z._rect = r;
+		z._target = Common::Point(ox, oy);
+		_hiZones.push_back(z);
+	};
+	auto button = [&](const Common::Rect &r, int frame, bool lit) {
+		const bool over = r.contains(_mouse);
+		const HiImage *img = frameImg(frame + ((over && _mouseDown) || lit ? 1 : 0));
+		if (!img)
+			img = frameImg(frame);
+		if (img)
+			HiRes::blit(_out, *img, r.left, r.top);
+		if (over)
+			HiRes::frameRect(_out, Common::Rect(r.left + 8, r.top + 6, r.right - 8, r.bottom - 6), 255, 236, 150, 255, 2);
+	};
+
+	HiRes::drawTextCentered(_out, fTitle, 640, 26, "Create Character", 236, 200, 120);
+
+	// Portrait and counter
+	if (c._char)
+		drawFaceArt(*c._char, 56, 76, 200);
+	HiRes::drawTextCentered(_out, fSmall, 156, 304, Common::String::format("%d / %d", c._index + 1, c._total), 170, 170, 180);
+
+	const Common::Rect up(272, 76, 368, 156), down(272, 180, 368, 260);
+	button(up, 6, false);
+	button(down, 8, false);
+	zone(up, 98, 108);
+	zone(down, 98, 130);
+
+	HiRes::drawText(_out, fName, 384, 92, "Race", 236, 200, 120);
+	HiRes::drawText(_out, fName, 460, 92, Res.RACE_NAMES[c._race], 240, 240, 240);
+	HiRes::drawText(_out, fName, 384, 126, "Sex", 236, 200, 120);
+	HiRes::drawText(_out, fName, 460, 126, Res.SEX_NAMES[c._sex], 240, 240, 240);
+	HiRes::drawText(_out, fName, 384, 160, "Class", 236, 200, 120);
+	if (c._sel >= 0)
+		HiRes::drawText(_out, fName, 460, 160, Res.CLASS_NAMES[c._sel], 240, 240, 240);
+
+	// Roll, Create and Exit
+	const Common::Rect roll(372, 214, 468, 294), create(468, 214, 564, 294), exitR(564, 214, 660, 294);
+	button(roll, 0, false);
+	button(create, 2, false);
+	button(exitR, 4, false);
+	zone(roll, 144, 108);
+	zone(create, 144, 138);
+	zone(exitR, 144, 168);
+	const struct { const Common::Rect *r; const char *label; } labels[3] = { { &roll, "Roll" }, { &create, "Create" }, { &exitR, "ESC" } };
+	for (int i = 0; i < 3; ++i) {
+		const Common::String l = labels[i].label;
+		const int w = HiRes::textWidth(fSmall, l);
+		const int x = labels[i].r->left + labels[i].r->width() / 2 - w / 2;
+		const Common::String first(l.c_str(), 1);
+		HiRes::drawText(_out, fSmall, x, 318, first, 210, 64, 48);
+		HiRes::drawText(_out, fSmall, x + HiRes::textWidth(fSmall, first), 318, Common::String(l.c_str() + 1), 236, 200, 120);
+	}
+
+	// The dice in their tray
+	const Common::Rect tray(50, 366, 658, 698);
+	if (const HiImage *trayImg = _art.image("sprites/x/dice.vga/07.png"))
+		HiRes::blit(_out, *trayImg, tray.left, tray.top);
+	for (int i = 0; i < 3; ++i) {
+		Common::Point off;
+		const HiImage *d = artFrame("dice.vga", c._diceFrame[i] % 7, off);
+		if (!d)
+			continue;
+		const int x = tray.left + (c._dicePos[i].x - 12) * 608 / 151;
+		const int y = tray.top + (c._dicePos[i].y - 11) * 332 / 82;
+		HiRes::blitCell(_out, *d, Common::Rect(0, 0, d->width(), d->height()), x, y);
+	}
+
+	// Attributes
+	for (int i = 0; i < 7; ++i) {
+		const Common::Rect r(696, 69 + 90 * i, 792, 149 + 90 * i);
+		const HiImage *img = frameImg(10 + 2 * i + (c._swap == i || (r.contains(_mouse) && _mouseDown) ? 1 : 0));
+		if (img)
+			HiRes::blit(_out, *img, r.left, r.top);
+		zone(r, 180, 29 + 24 * i);
+		HiRes::drawText(_out, fName, 804, 84 + 90 * i, Res.STAT_NAMES[i], 236, 200, 120);
+		HiRes::drawText(_out, fBig, 804, 112 + 90 * i, Common::String::format("%d", c._attr[i]), 250, 250, 250);
+	}
+
+	// Classes
+	for (int i = 0; i < 10; ++i) {
+		const Common::Rect row(968, 68 + 42 * i, 1236, 110 + 42 * i);
+		if (c._sel == i) {
+			HiRes::fillRect(_out, row, 236, 190, 90, 70);
+			HiRes::frameRect(_out, row, 236, 190, 90, 200, 1);
+		}
+		const HiImage *img = frameImg(24 + 2 * i + (c._sel == i ? 1 : 0));
+		if (img)
+			HiRes::blit(_out, *img, 976, 70 + 42 * i);
+		const int v = c._allowed[i] ? (c._sel == i ? 255 : 245) : 115;
+		HiRes::drawText(_out, fName, 1040, 82 + 42 * i, Res.CLASS_NAMES[i], v, c._allowed[i] ? (c._sel == i ? 220 : 245) : 115, c._allowed[i] ? (c._sel == i ? 120 : 245) : 120);
+		zone(row, 233, 24 + 11 * i);
+	}
+
+	// Skills of the selected class and the race
+	HiRes::drawTextCentered(_out, fName, 1102, 530, "Skills", 236, 200, 120);
+	int ly = 562;
+	if (c._sel >= 0 && Res.NEW_CHAR_SKILLS[c._sel] >= 0) {
+		HiRes::drawText(_out, fSmall, 980, ly, Res.SKILL_NAMES[Res.NEW_CHAR_SKILLS[c._sel]], 240, 240, 240);
+		ly += 24;
+	}
+	if (Res.NEW_CHAR_RACE_SKILLS[c._race] >= 0)
+		HiRes::drawText(_out, fSmall, 980, ly, Res.SKILL_NAMES[Res.NEW_CHAR_RACE_SKILLS[c._race]], 240, 240, 240);
+
+	// Windows of the dialog (name entry, attribute swap) stand over the screen
+	if (!_overlays.empty()) {
+		HiRes::fillRect(_out, Common::Rect(0, 0, HI_WIDTH, HI_HEIGHT), 0, 0, 0, 130);
+		hudOverlays(Common::Rect(0, 0, HI_WIDTH, HI_HEIGHT));
 	}
 }
 

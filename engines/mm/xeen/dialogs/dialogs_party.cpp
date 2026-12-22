@@ -64,9 +64,11 @@ PartyDialog::PartyDialog(XeenEngine *vm) : ButtonContainer(vm),
 void PartyDialog::show(XeenEngine *vm) {
 	// The party screen and character creation use the whole original screen
 	ClassicDisplay classic(vm->_screen);
+	vm->_screen->_partyScreen = true;
 	PartyDialog *dlg = new PartyDialog(vm);
 	dlg->execute();
 	delete dlg;
+	vm->_screen->_partyScreen = false;
 }
 
 void PartyDialog::execute() {
@@ -108,12 +110,14 @@ void PartyDialog::execute() {
 
 		w.drawList(&_faceDrawStructs[0], 4);
 
+		screen.buttonDraw(true);
 		_uiSprites.draw(w, 0, Common::Point(16, 100));
 		_uiSprites.draw(w, 2, Common::Point(52, 100));
 		_uiSprites.draw(w, 4, Common::Point(87, 100));
 		_uiSprites.draw(w, 6, Common::Point(122, 100));
 		_uiSprites.draw(w, 8, Common::Point(157, 100));
 		_uiSprites.draw(w, 10, Common::Point(192, 100));
+		screen.buttonDraw(false);
 		if (g_vm->getGameID() == GType_Swords)
 			Res._logoSprites.draw(1, 0, Common::Point(232, 9));
 
@@ -413,12 +417,14 @@ void PartyDialog::startingCharChanged(int firstDisplayChar) {
 #endif
 	w.drawList(_faceDrawStructs, 4);
 
+	_vm->_screen->buttonDraw(true);
 	_uiSprites.draw(w, 0, Common::Point(16, 100));
 	_uiSprites.draw(w, 2, Common::Point(52, 100));
 	_uiSprites.draw(w, 4, Common::Point(87, 100));
 	_uiSprites.draw(w, 6, Common::Point(122, 100));
 	_uiSprites.draw(w, 8, Common::Point(157, 100));
 	_uiSprites.draw(w, 10, Common::Point(192, 100));
+	_vm->_screen->buttonDraw(false);
 
 	w.update();
 }

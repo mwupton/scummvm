@@ -48,6 +48,7 @@ private:
 	 * Loads the buttons for the dialog
 	 */
 	void loadButtons();
+	void syncScreen(int race, int sex, int selectedClass, int charIndex, const Common::Array<int> &freeCharList);
 
 	/**
 	 * Draws on-screen icons

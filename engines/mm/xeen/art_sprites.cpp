@@ -351,6 +351,33 @@ void Screen::applyText(const Graphics::ManagedSurface &base, const Common::Rect 
 	// The end of the previous word: a word that goes on right behind it (the coloured hot key letter
 	// and the rest of the word) is set directly after it
 	int prevRight = -1000, prevTop = -1000, prevEndPx = 0;
+	if (_partyScreen) {
+		// "Create E": the first letter of the next label was written in the same run
+		for (int i = 0; i < (int)_textRuns.size(); ++i) {
+			HiTextRun *run = _textRuns[i];
+			const uint n = run->_text.size();
+			if (n < 3 || (run->_cells.size() != n && run->_cells.size() != n - 1) || run->_text[n - 2] != ' ' || run->_cells[0]._r.top < 100)
+				continue;
+			const uint nc = run->_cells.size();
+			HiTextRun *tail = new HiTextRun();
+			tail->_cells.push_back(run->_cells[nc - 1]);
+			tail->_text = Common::String(run->_text.c_str() + n - 1);
+			tail->_color = run->_color;
+			tail->_reduced = run->_reduced;
+			tail->_endX = run->_endX;
+			run->_endX = run->_cells[nc - 2]._r.right;
+			run->_cells.resize(nc - (nc == n ? 2 : 1));
+			run->_text = Common::String(run->_text.c_str(), n - 2);
+			_textRuns.insert_at(i + 1, tail);
+		}
+	}
+	// The party screen sets its labels apart from where they were written: all the old glyphs
+	// are taken off first and the new text goes on afterwards
+	for (int pass = 0; pass < (_partyScreen ? 2 : 1); ++pass) {
+	const bool doRestore = !_partyScreen || pass == 0, doDraw = !_partyScreen || pass == 1;
+	prevRight = -1000;
+	prevTop = -1000;
+	prevEndPx = 0;
 	for (int i = 0; i < (int)_textRuns.size(); ++i) {
 		HiTextRun *run = _textRuns[i];
 		Common::Rect box = run->_cells[0]._r;
@@ -383,7 +410,7 @@ void Screen::applyText(const Graphics::ManagedSurface &base, const Common::Rect 
 		}
 
 		// Put back what was under the glyphs
-		for (uint k = 0; k < run->_cells.size(); ++k) {
+		for (uint k = 0; doRestore && k < run->_cells.size(); ++k) {
 			const HiTextCell &c = run->_cells[k];
 			Common::Array<byte> isCore(72, 0);
 			for (uint j = 0; j < c._core.size(); ++j)
@@ -404,6 +431,8 @@ void Screen::applyText(const Graphics::ManagedSurface &base, const Common::Rect 
 			}
 		}
 
+		if (!doDraw)
+			continue;
 		// The text, with the pack font
 		const HiFont *f = run->_reduced ? fontSmall : font;
 		uint32 col = _palArgb[run->_color];
@@ -430,11 +459,47 @@ void Screen::applyText(const Graphics::ManagedSurface &base, const Common::Rect 
 			tx = ox + ((boxMid2 * scale) - (game.left * 2 * scale)) / 2 - textW / 2;
 		if (run->_cells[0]._r.left == prevRight && run->_cells[0]._r.top == prevTop)
 			tx = prevEndPx;
+		if (_partyScreen) {
+			// Labels under the buttons are centred on their button
+			auto owner = [&](const HiTextRun *o) -> int {
+				const Common::Rect &orc = o->_cells[0]._r;
+				const int mid = (orc.left + o->_endX) / 2;
+				int best = -1, bestD = 1000;
+				for (uint bi = 0; bi < _hiBtns.size(); ++bi) {
+					const Common::Rect &bb = _hiBtns[bi];
+					if (orc.top < bb.bottom - 2 || orc.top > bb.bottom + 14)
+						continue;
+					const int d = abs(mid - (bb.left + bb.right) / 2);
+					if (d < bestD) {
+						bestD = d;
+						best = bi;
+					}
+				}
+				return bestD <= 24 ? best : -1;
+			};
+			const int bi = owner(run);
+			if (bi >= 0) {
+				const Common::Rect &b = _hiBtns[bi];
+				const Common::Rect &rc = run->_cells[0]._r;
+				int total = 0, before = 0;
+				for (uint j = 0; j < _textRuns.size(); ++j) {
+					const HiTextRun *o = _textRuns[j];
+					if (abs(o->_cells[0]._r.top - rc.top) > 2 || owner(o) != bi)
+						continue;
+					const int w = HiRes::textWidth(o->_reduced ? fontSmall : font, o->_text);
+					total += w;
+					if (o->_cells[0]._r.left < rc.left)
+						before += w;
+				}
+				tx = ox + ((b.left + b.right) * scale - (game.left * 2 * scale)) / 2 - total / 2 + before;
+			}
+		}
 		prevRight = run->_endX;
 		prevTop = run->_cells[0]._r.top;
 		prevEndPx = tx + textW;
 		const int cy = oy + (run->_cells[0]._r.top - game.top) * scale + scale * 9 / 2;
 		HiRes::drawText(_out, f, tx, cy - f->_ch / 2, run->_text, (col >> 16) & 0xFF, (col >> 8) & 0xFF, col & 0xFF, false);
+	}
 	}
 }
 

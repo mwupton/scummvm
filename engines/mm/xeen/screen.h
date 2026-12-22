@@ -115,6 +115,19 @@ struct HiDyingMonster {
 /**
  * A button of the redrawn interface
  */
+struct HiArtDraw {
+	Common::Rect _foot;			// game pixels that belong to the sprite
+	const HiImage *_img;
+	int _ix, _iy;				// top-left of the picture, in 4x game pixels
+	bool _flip;
+	int _fac16;					// size of the picture, 16 = unscaled
+	Common::Rect _clip4;		// clip, in 4x game pixels
+	Common::Array<uint16> _core;	// pixels that the original sprite changed
+	Common::Array<byte> _coreVal;
+	Common::Array<byte> _bg;	// what was under the footprint
+	HiArtDraw() : _img(nullptr), _ix(0), _iy(0), _flip(false), _fac16(16) {}
+};
+
 struct HiButton {
 	Common::Rect _rect;		// area that reacts to the mouse
 	int _cx, _cy;			// centre, for round buttons
@@ -229,6 +242,22 @@ private:
 	Common::Array<HiMonsterDraw> _monsterDraws, _prevMonsterDraws;
 	Common::HashMap<uint32, HiMonsterAnim> _anims;
 	Common::Array<HiDyingMonster> _dying;
+	Common::Array<HiArtDraw *> _artDraws;
+	HiArtDraw *_artCur;
+	Common::HashMap<Common::String, Common::HashMap<int, Common::Point> > _artOffsets;
+	bool artBegin(const Shared::Xeen::SpriteResource *res, const Shared::Xeen::XSurface &dest, int frame,
+		const Common::Point &pos, const Common::Rect &bounds, uint flags, int scale);
+	void artEnd();
+	const HiImage *artFrame(const Common::String &name, int frame, Common::Point &off);
+	void clearArt();
+public:
+	/**
+	 * Draws the redrawn sprites that are still valid over a scaled copy of the game screen.
+	 * base is the 8-bit surface that was scaled, game the part of it that was drawn, and
+	 * (ox, oy) where its top-left is on the output
+	 */
+	void applyArt(const Graphics::ManagedSurface &base, const Common::Rect &game, int ox, int oy, int scale);
+private:
 	void loadHiLayout();
 	Common::Rect hiRect(const char *name) const;
 	void buildComp();

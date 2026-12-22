@@ -281,6 +281,7 @@ void Screen::renderClassic3x() {
 		memcpy(d1, d0, SCREEN_WIDTH * 3 * 4);
 		memcpy(d2, d0, SCREEN_WIDTH * 3 * 4);
 	}
+	applyArt(*this, Common::Rect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT), x0, y0, 3);
 }
 
 void Screen::renderLegacy() {
@@ -569,6 +570,7 @@ void Screen::hudView(const Common::Rect &view) {
 			memcpy(d, _out.getBasePtr(view.left, view.top + (y & ~3)), w * 4 * 4);
 		}
 	}
+	applyArt(_comp, src, view.left, view.top, 4);
 }
 
 void Screen::hudOverlays(const Common::Rect &view) {
@@ -598,6 +600,7 @@ void Screen::hudOverlays(const Common::Rect &view) {
 				}
 			}
 		}
+		applyArt(*this, r, dest.left, dest.top, scale);
 		HiRes::frameRect(_out, dest.findIntersectingRect(Common::Rect(0, 0, HI_WIDTH, HI_HEIGHT)), GOLD_R, GOLD_G, GOLD_B, 255, 2);
 	}
 }

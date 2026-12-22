@@ -100,6 +100,7 @@ Common::Rect partyRow(int i) {
 
 Screen::Screen(XeenEngine *vm) : _vm(vm) {
 	_fadeIn = false;
+	_artCur = nullptr;
 	_hudLastUpdate = 0;
 	_hudSpellCaster = nullptr;
 	_hudSpellSelected = -1;
@@ -140,6 +141,11 @@ Screen::Screen(XeenEngine *vm) : _vm(vm) {
 		_out.create(HI_WIDTH, HI_HEIGHT, Graphics::PixelFormat(4, 8, 8, 8, 8, 16, 8, 0, 24));
 		_out.clear(0xFF000000);
 		Shared::Xeen::g_paletteGrabber = [](byte *pal) { g_vm->_screen->grabGamePalette(pal); };
+		Shared::Xeen::g_spriteArtBegin = [](const Shared::Xeen::SpriteResource *res, const Shared::Xeen::XSurface &dest,
+				int frame, const Common::Point &pos, const Common::Rect &bounds, uint flags, int scale) {
+			return g_vm->_screen->artBegin(res, dest, frame, pos, bounds, flags, scale);
+		};
+		Shared::Xeen::g_spriteArtEnd = []() { g_vm->_screen->artEnd(); };
 	}
 	Common::fill(&_boostBefore[0], &_boostBefore[6], 0);
 	Common::fill(&_artPal[0], &_artPal[PALETTE_SIZE], 0);

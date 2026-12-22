@@ -421,6 +421,15 @@ void Screen::applyText(const Graphics::ManagedSurface &base, const Common::Rect 
 					if (!game.contains(Common::Point(gx, gy)))
 						continue;
 					const byte idx = isCore[y * 8 + x] ? c._bg[y * 8 + x] : *(const byte *)base.getBasePtr(gx, gy);
+					if (_skinPanel && _skinBg[idx] && !inButtonPlate(gx, gy)) {
+						// The parchment shows here: put it back
+						if (const HiImage *parch = _art.image("ui/window_parchment.png")) {
+							const Common::Rect cell(ox + (gx - game.left) * scale, oy + (gy - game.top) * scale,
+								ox + (gx - game.left + 1) * scale, oy + (gy - game.top + 1) * scale);
+							drawNineSlice(_out, *parch, _panelRect, _panelM, 0, &cell);
+						}
+						continue;
+					}
 					const uint32 col = skinColor(idx, gx, gy);
 					for (int sy = 0; sy < scale; ++sy) {
 						uint32 *d = (uint32 *)_out.getBasePtr(ox + (gx - game.left) * scale, oy + (gy - game.top) * scale + sy);

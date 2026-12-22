@@ -656,6 +656,65 @@ void Screen::hudView(const Common::Rect &view) {
 	}
 }
 
+// A picture drawn in nine parts: corners 1:1, edges and middle stretched. Premultiplied over what is there,
+// or as a black silhouette with the given alpha (shadow)
+void drawNineSlice(Graphics::ManagedSurface &dst, const HiImage &img, const Common::Rect &r, int m, int shadowAlpha, const Common::Rect *clip) {
+	const HiImage::Level &lv = img._lv[0];
+	const int w = r.width(), h = r.height();
+	if (w < 2 || h < 2 || !lv._w)
+		return;
+	const int mx = MIN(m, w / 2), my = MIN(m, h / 2);
+	// Source column and row of an output pixel
+	int y0 = 0, y1 = h, x0 = 0, x1 = w;
+	if (clip) {
+		y0 = MAX(0, clip->top - r.top);
+		y1 = MIN(h, clip->bottom - r.top);
+		x0 = MAX(0, clip->left - r.left);
+		x1 = MIN(w, clip->right - r.left);
+	}
+	for (int y = y0; y < y1; ++y) {
+		const int dy = r.top + y;
+		if (dy < 0 || dy >= dst.h)
+			continue;
+		int sy;
+		if (y < my)
+			sy = y * m / my;
+		else if (y >= h - my)
+			sy = lv._h - m + (y - (h - my)) * m / my;
+		else
+			sy = m + (y - my) * (lv._h - 2 * m) / MAX(1, h - 2 * my);
+		const uint32 *srow = &lv._px[(size_t)CLIP(sy, 0, lv._h - 1) * lv._w];
+		uint32 *d = (uint32 *)dst.getBasePtr(0, dy);
+		for (int x = x0; x < x1; ++x) {
+			const int dx = r.left + x;
+			if (dx < 0 || dx >= dst.w)
+				continue;
+			int sx;
+			if (x < mx)
+				sx = x * m / mx;
+			else if (x >= w - mx)
+				sx = lv._w - m + (x - (w - mx)) * m / mx;
+			else
+				sx = m + (x - mx) * (lv._w - 2 * m) / MAX(1, w - 2 * mx);
+			const uint32 v = srow[CLIP(sx, 0, lv._w - 1)];
+			uint32 a = v >> 24;
+			if (!a)
+				continue;
+			const uint32 o = d[dx];
+			if (shadowAlpha) {
+				a = a * shadowAlpha >> 8;
+				d[dx] = 0xFF000000 | ((((o >> 16) & 255) * (255 - a) / 255) << 16) | ((((o >> 8) & 255) * (255 - a) / 255) << 8) | (((o & 255) * (255 - a) / 255));
+			} else {
+				const uint32 ia = 255 - a;
+				const uint32 rr = ((v >> 16) & 255) + ((o >> 16) & 255) * ia / 255;
+				const uint32 gg = ((v >> 8) & 255) + ((o >> 8) & 255) * ia / 255;
+				const uint32 bb = (v & 255) + (o & 255) * ia / 255;
+				d[dx] = 0xFF000000 | (MIN(rr, 255u) << 16) | (MIN(gg, 255u) << 8) | MIN(bb, 255u);
+			}
+		}
+	}
+}
+
 void Screen::hudOverlays(const Common::Rect &view) {
 	if (_overlays.empty())
 		return;
@@ -666,7 +725,7 @@ void Screen::hudOverlays(const Common::Rect &view) {
 	const bool infoBelow = _hudSpellCaster != nullptr || _hudItemCharacter != nullptr;
 	const int availH = view.height() - (infoBelow ? 216 : 0);
 	int scale = 3;
-	while (scale > 2 && (box.width() * scale > view.width() - 16 || box.height() * scale > availH))
+	while (scale > 2 && (box.width() * scale > view.width() - 64 || box.height() * scale > availH - 48))
 		--scale;
 	_ovlScale = scale;
 	int ox = view.left + view.width() / 2 - (box.left + box.right) * scale / 2;
@@ -677,7 +736,21 @@ void Screen::hudOverlays(const Common::Rect &view) {
 
 	for (const Common::Rect &r : _overlays) {
 		const Common::Rect dest(ox + r.left * scale, oy + r.top * scale, ox + r.right * scale, oy + r.bottom * scale);
-		HiRes::fillRect(_out, Common::Rect(dest.left + 6, dest.top + 8, dest.right + 6, dest.bottom + 8), 0, 0, 0, 120);
+		const HiImage *parch = _art.image("ui/window_parchment.png");
+		if (parch) {
+			const Common::Rect panel(dest.left - 24, dest.top - 24, dest.right + 24, dest.bottom + 24);
+			const int m = MIN(56, MIN(panel.width(), panel.height()) / 2);
+			for (int k = 0; k < 4; ++k) {
+				const Common::Rect sh(panel.left + 3 + (k & 1) * 6, panel.top + 3 + (k >> 1) * 6, panel.right + 3 + (k & 1) * 6, panel.bottom + 3 + (k >> 1) * 6);
+				drawNineSlice(_out, *parch, sh, m, 29 * 256 / 100, nullptr);
+			}
+			drawNineSlice(_out, *parch, panel, m, 0, nullptr);
+			_panelRect = panel;
+			_panelM = m;
+		} else {
+			HiRes::fillRect(_out, Common::Rect(dest.left + 6, dest.top + 8, dest.right + 6, dest.bottom + 8), 0, 0, 0, 120);
+		}
+		_skinPanel = parch != nullptr;
 		// The window's background is repainted as the parchment of the character sheet.
 		// It is the colours that fill most of the window
 		int hist[256];
@@ -717,6 +790,10 @@ void Screen::hudOverlays(const Common::Rect &view) {
 			for (int sy = 0; sy < scale; ++sy) {
 				uint32 *d = (uint32 *)_out.getBasePtr(dest.left, dest.top + y * scale + sy);
 				for (int x = 0; x < r.width(); ++x) {
+					if (_skinPanel && (x < 7 || y < 7 || x >= r.width() - 7 || y >= r.height() - 10))
+						continue;	// the old frame of the window
+					if (_skinPanel && _skinBg[s[x]] && !(!_partyScreen && inButtonPlate(r.left + x, r.top + y)))
+						continue;	// the parchment shows through
 					const uint32 c = skinColor(s[x], r.left + x, r.top + y);
 					for (int sx = 0; sx < scale; ++sx)
 						d[x * scale + sx] = c;
@@ -731,10 +808,21 @@ void Screen::hudOverlays(const Common::Rect &view) {
 			const Common::Rect &b = _hiBtns[i];
 			const Common::Rect bd(ox + (b.left - 2) * scale, oy + (b.top - 2) * scale, ox + (b.right + 2) * scale, oy + (b.bottom + 2) * scale);
 			const bool hot = _hiBtnHot == (int)i;
-			HiRes::frameRect(_out, bd, hot ? 255 : GOLD_R, hot ? 236 : GOLD_G, hot ? 170 : GOLD_B, 255, hot ? 3 : 2);
+			if (hot || !_partyScreen)
+				HiRes::frameRect(_out, bd, hot ? 255 : GOLD_R, hot ? 236 : GOLD_G, hot ? 170 : GOLD_B, 255, hot ? 3 : 2);
 		}
-		HiRes::frameRect(_out, dest.findIntersectingRect(Common::Rect(0, 0, HI_WIDTH, HI_HEIGHT)), GOLD_R, GOLD_G, GOLD_B, 255, 2);
+		if (!_skinPanel)
+			HiRes::frameRect(_out, dest.findIntersectingRect(Common::Rect(0, 0, HI_WIDTH, HI_HEIGHT)), GOLD_R, GOLD_G, GOLD_B, 255, 2);
 	}
+}
+
+bool Screen::inButtonPlate(int gx, int gy) const {
+	for (uint i = 0; i < _hiBtns.size(); ++i) {
+		const Common::Rect &b = _hiBtns[i];
+		if (gx >= b.left - 2 && gx < b.right + 2 && gy >= b.top - 2 && gy < b.bottom + 2)
+			return true;
+	}
+	return false;
 }
 
 uint32 Screen::skinColor(byte idx, int gx, int gy) const {

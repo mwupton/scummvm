@@ -134,6 +134,8 @@ struct HiArtDraw {
 	HiArtDraw() : _btn(false), _night(false), _dim(false), _wide(false), _img(nullptr), _ix(0), _iy(0), _flip(false), _fac16(16), _res(4) {}
 };
 
+void drawNineSlice(Graphics::ManagedSurface &dst, const HiImage &img, const Common::Rect &r, int m, int shadowAlpha, const Common::Rect *clip);
+
 struct HiTextCell {
 	Common::Rect _r;				// game pixels of the character cell
 	Common::Array<byte> _bg;		// what was under it
@@ -201,6 +203,10 @@ private:
 	bool _layoutActive;
 	int _classicDepth;
 public:
+	Common::Rect _panelRect;
+	int _panelM = 56;
+	bool _skinPanel = false;	// windows are drawn on the painted parchment panel
+	bool inButtonPlate(int gx, int gy) const;
 	bool _partyScreen;	// the party and character creation screens are drawn in the new style
 	/**
 	 * What the character creation dialog shows, for the redrawn screen

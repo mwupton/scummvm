@@ -100,7 +100,7 @@ static const ADExtraGuiOptionsMap optionsList[] = {
 	{
 		GAMEOPTION_NEW_ART,
 		{
-			_s("Use redrawn art"),
+			_s("Use redrawn art (takes effect after restart)"),
 			_s("Show the game in 1280x720 true color with the redrawn art pack (redraw/pack next to the game files) and the new interface. Missing pictures fall back to the original ones."),
 			"xeen_new_art",
 #if defined(__arm__) || defined(__aarch64__)

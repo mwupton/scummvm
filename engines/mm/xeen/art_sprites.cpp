@@ -97,7 +97,7 @@ bool Screen::artBegin(const Shared::Xeen::SpriteResource *res, const Shared::Xee
 	const Common::String name = lowerName(res->filename().baseName());
 	Common::Point aoff;
 	const HiImage *img = artFrame(name, frame, aoff);
-	if (!img)
+	if (!img && !(_partyScreen && _btnDraw))
 		return false;
 
 	if (_btnDraw && !(flags & Shared::Xeen::SPRFLAG_RESIZE)) {
@@ -114,6 +114,8 @@ bool Screen::artBegin(const Shared::Xeen::SpriteResource *res, const Shared::Xee
 		if (!have && _hiBtns.size() < 64)
 			_hiBtns.push_back(br);
 	}
+	if (!img)
+		return false;
 	const int RES = name.hasSuffix(".til") ? 12 : 4;
 	const Common::Point fs = res->getFrameSize(frame);
 	const int px = pos.x + ox, py = pos.y + oy;
@@ -370,7 +372,7 @@ void Screen::applyText(const Graphics::ManagedSurface &base, const Common::Rect 
 		}
 		if (bad * 2 > total) {
 			// Only the screen itself shows that the text is gone, the other surfaces are copies
-			if ((const void *)&base == (const void *)this) {
+			if ((const void *)&base == (const void *)this && !_partyScreen) {
 				delete run;
 				_textRuns.remove_at(i--);
 			}
@@ -434,6 +436,8 @@ void Screen::applyText(const Graphics::ManagedSurface &base, const Common::Rect 
 }
 
 void Screen::pruneButtons() {
+	if (_partyScreen)
+		return;
 	// A button is only there while its picture is still on the screen
 	for (int i = (int)_artDraws.size() - 1; i >= 0; --i) {
 		HiArtDraw *d = _artDraws[i];

@@ -200,6 +200,9 @@ private:
 	bool _baseCacheValid;
 	bool _layoutActive;
 	int _classicDepth;
+public:
+	bool _partyScreen;	// the party and character creation screens are drawn in the new style
+private:
 	Common::Array<Common::Rect> _overlays;
 	uint32 _hudLastUpdate;
 	byte nearestColor(const byte *pal, int r, int g, int b) const;

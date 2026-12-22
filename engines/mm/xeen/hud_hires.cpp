@@ -1192,8 +1192,16 @@ void Screen::renderHud() {
 
 	buildComp();
 	const Common::Rect view = hiRect("view");
-	hudView(view);
-	hudMonsters(view, now);
+	if (_partyScreen) {
+		// The party screens stand on a dark panel instead of the world
+		for (int y = view.top; y < view.bottom; ++y) {
+			const int t = (y - view.top) * 256 / view.height();
+			HiRes::fillRect(_out, Common::Rect(view.left, y, view.right, y + 1), 40 - t * 22 / 256, 46 - t * 26 / 256, 66 - t * 34 / 256);
+		}
+	} else {
+		hudView(view);
+		hudMonsters(view, now);
+	}
 
 	// Under a window the last picture of the world stays, a little darker
 	const bool covered = !_overlays.empty() || _hudMapActive || _hudJournalActive || _hudTeleportActive || (_hudCharacter && _hudCharSheet);

@@ -125,6 +125,7 @@ Screen::Screen(XeenEngine *vm) : _vm(vm) {
 	_baseCacheValid = false;
 	_layoutActive = false;
 	_classicDepth = 0;
+	_partyScreen = false;
 	_batDepthValid = false;
 	_hires = hiresWanted();
 	_hiMode = HM_CLASSIC;
@@ -166,7 +167,7 @@ Screen::Screen(XeenEngine *vm) : _vm(vm) {
 bool Screen::layoutWanted(bool &fullScreen) {
 	fullScreen = false;
 	_overlays.clear();
-	if (_classicDepth > 0 || _vm->_mode == MODE_STARTUP || _vm->_gameMode == GMODE_MENU || _vm->_gameMode == GMODE_STARTUP
+	if ((_classicDepth > 0 && !_partyScreen) || _vm->_mode == MODE_STARTUP || _vm->_gameMode == GMODE_MENU || _vm->_gameMode == GMODE_STARTUP
 			|| !_vm->_party || _vm->_party->_activeParty.empty() || !_vm->_windows) {
 		// Menu and intro pictures must not linger into the game
 		if (_vm->_mode == MODE_STARTUP || _vm->_gameMode == GMODE_MENU || _vm->_gameMode == GMODE_STARTUP)
@@ -193,6 +194,9 @@ bool Screen::layoutWanted(bool &fullScreen) {
 	}
 	if (_overlays.empty())
 		_hiBtns.clear();
+	// The party screens without a window (character creation) show the whole original screen
+	if (_partyScreen && _overlays.empty())
+		return false;
 	return !fullScreen;
 }
 

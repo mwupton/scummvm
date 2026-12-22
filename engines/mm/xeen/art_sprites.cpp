@@ -449,14 +449,20 @@ void Screen::applyArt(const Graphics::ManagedSurface &base, const Common::Rect &
 		const int fw = d->_foot.width();
 
 		Common::Array<byte> core(d->_bg.size(), 0);
-		for (uint k = 0; k < d->_core.size(); ++k)
+		Common::Array<byte> cval(d->_bg.size(), 0);
+		for (uint k = 0; k < d->_core.size(); ++k) {
 			core[d->_core[k]] = 1;
+			cval[d->_core[k]] = d->_coreVal[k];
+		}
 
 		const HiImage &img = *d->_img;
 		const HiImage::Level &lv = img._lv[0];
 		for (int gy = inter.top; gy < inter.bottom; ++gy) {
 			for (int gx = inter.left; gx < inter.right; ++gx) {
 				const int fi = (gy - d->_foot.top) * fw + (gx - d->_foot.left);
+				// Inside a dialog: something else was drawn over this pixel after the picture
+				if (_skinOn && (core[fi] ? *(const byte *)base.getBasePtr(gx, gy) != cval[fi] : *(const byte *)base.getBasePtr(gx, gy) != d->_bg[fi]))
+					continue;
 				const byte idx = core[fi] ? d->_bg[fi] : *(const byte *)base.getBasePtr(gx, gy);
 				const int wi = (gy - game.top) * game.width() + (gx - game.left);
 				const bool layered = written[wi] != 0 && core[fi];

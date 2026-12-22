@@ -734,9 +734,15 @@ void Screen::hudOverlays(const Common::Rect &view) {
 	oy = CLIP(oy, 4 - box.top * scale, HI_HEIGHT - 4 - box.bottom * scale);
 	_ovlOrigin = Common::Point(ox, oy);
 
-	// All the panels first, so that a window beside another never covers its buttons
+	// All the panels first, so that a window beside another never covers its buttons.
+	// The windows of one dialog (awards list and its buttons) share a single panel
+	Common::Array<Common::Rect> panelSrc;
+	if (_hudSubDialog)
+		panelSrc.push_back(box);
+	else
+		panelSrc = _overlays;
 	if (const HiImage *parch0 = _art.image("ui/window_parchment.png")) {
-		for (const Common::Rect &r : _overlays) {
+		for (const Common::Rect &r : panelSrc) {
 			const Common::Rect dest(ox + r.left * scale, oy + r.top * scale, ox + r.right * scale, oy + r.bottom * scale);
 			const Common::Rect panel(dest.left - 24, dest.top - 24, dest.right + 24, dest.bottom + 24);
 			const int m = MIN(56, MIN(panel.width(), panel.height()) / 2);
@@ -745,7 +751,7 @@ void Screen::hudOverlays(const Common::Rect &view) {
 				drawNineSlice(_out, *parch0, sh, m, 29 * 256 / 100, nullptr);
 			}
 		}
-		for (const Common::Rect &r : _overlays) {
+		for (const Common::Rect &r : panelSrc) {
 			const Common::Rect dest(ox + r.left * scale, oy + r.top * scale, ox + r.right * scale, oy + r.bottom * scale);
 			const Common::Rect panel(dest.left - 24, dest.top - 24, dest.right + 24, dest.bottom + 24);
 			drawNineSlice(_out, *parch0, panel, MIN(56, MIN(panel.width(), panel.height()) / 2), 0, nullptr);
@@ -755,7 +761,8 @@ void Screen::hudOverlays(const Common::Rect &view) {
 		const Common::Rect dest(ox + r.left * scale, oy + r.top * scale, ox + r.right * scale, oy + r.bottom * scale);
 		const HiImage *parch = _art.image("ui/window_parchment.png");
 		if (parch) {
-			_panelRect = Common::Rect(dest.left - 24, dest.top - 24, dest.right + 24, dest.bottom + 24);
+			const Common::Rect pd = _hudSubDialog ? Common::Rect(ox + box.left * scale, oy + box.top * scale, ox + box.right * scale, oy + box.bottom * scale) : dest;
+			_panelRect = Common::Rect(pd.left - 24, pd.top - 24, pd.right + 24, pd.bottom + 24);
 			_panelM = MIN(56, MIN(_panelRect.width(), _panelRect.height()) / 2);
 		} else {
 			HiRes::fillRect(_out, Common::Rect(dest.left + 6, dest.top + 8, dest.right + 6, dest.bottom + 8), 0, 0, 0, 120);
@@ -872,7 +879,7 @@ Common::Point Screen::hudMouseToGame(const Common::Point &pt) const {
 		}
 		return Common::Point(-1, -1);
 	}
-	if (_hudCharacter && _hudCharSheet && !_hudItemCharacter && !_hudSpellCaster) {
+	if (_hudCharacter && _hudCharSheet && !_hudSubDialog && !_hudItemCharacter && !_hudSpellCaster) {
 		for (const HudZone &z : _hiZones) {
 			if (z._rect.contains(pt))
 				return z._target;
@@ -1357,7 +1364,7 @@ void Screen::renderHud() {
 		hudJournal(view);
 	else if (_hudTeleportActive)
 		hudTeleport(view);
-	else if (_hudCharacter && _hudCharSheet && !_hudItemCharacter && !_hudSpellCaster)
+	else if (_hudCharacter && _hudCharSheet && !_hudSubDialog && !_hudItemCharacter && !_hudSpellCaster)
 		hudCharSheet(view);
 	else {
 		hudOverlays(view);

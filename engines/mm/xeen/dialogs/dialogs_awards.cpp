@@ -35,7 +35,9 @@ enum AwardsButtonTTSTextIndex {
 
 void Awards::show(XeenEngine *vm, const Character *ch) {
 	Awards *dlg = new Awards(vm);
+	vm->_screen->_hudSubDialog = true;
 	dlg->execute(ch);
+	vm->_screen->_hudSubDialog = false;
 	delete dlg;
 }
 

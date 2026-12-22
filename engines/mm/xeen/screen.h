@@ -523,6 +523,7 @@ public:
 	 * in its original window, with the selected cell of the keyboard cursor
 	 */
 	bool _hudCharSheet;
+	bool _hudSubDialog = false;	///< a window (such as the awards list) is open over the character sheet
 	int _hudCharCursor;
 
 	/**

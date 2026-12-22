@@ -30,6 +30,15 @@
 #include "mm/xeen/screen.h"
 #include "mm/xeen/hires.h"
 
+#include "common/file.h"
+#include "audio/mixer.h"
+#include "audio/decoders/raw.h"
+#include "common/system.h"
+
+#define STB_VORBIS_NO_STDIO
+#define STB_VORBIS_NO_PUSHDATA_API
+#include "mm/xeen/stb_vorbis.h"
+
 #define MINIMP3_IMPLEMENTATION
 #define MINIMP3_NO_SIMD
 #include "mm/xeen/minimp3.h"
@@ -253,9 +262,67 @@ Audio::AudioStream *vocHook(const Common::Path &path, int side) {
 	return wavStream(name);
 }
 
+Audio::SoundHandle g_voiceHandle;
+
+/**
+ * Plays the slice of a dialogue recording (CD track xeenNN.ogg) for event opcode 60.
+ * Times are CD frames (75 per second).
+ */
+bool cdHook(int track, int start, int length) {
+	if (!audioWanted() || track < 1 || track > 60 || length <= 0)
+		return false;
+	Common::String name = Common::String::format("xeen%02d.ogg", track);
+	Common::File f;
+	if (!f.open(Common::Path("MUSIC").appendComponent(name)) && !f.open(Common::Path(name)))
+		return false;
+	int64 size = f.size();
+	byte *data = (byte *)malloc(size);
+	if (!data || f.read(data, size) != (uint32)size) {
+		free(data);
+		return false;
+	}
+	int err = 0;
+	stb_vorbis *v = stb_vorbis_open_memory(data, (int)size, &err, nullptr);
+	if (!v) {
+		free(data);
+		return false;
+	}
+	stb_vorbis_info info = stb_vorbis_get_info(v);
+	int ch = info.channels, rate = info.sample_rate;
+	uint startSample = (uint)((uint64)start * rate / 75);
+	uint count = (uint)((uint64)length * rate / 75);
+	bool ok = ch >= 1 && ch <= 2 && stb_vorbis_seek(v, startSample);
+	int16 *pcm = nullptr;
+	uint got = 0;
+	if (ok) {
+		pcm = (int16 *)malloc((size_t)count * ch * sizeof(int16));
+		ok = pcm != nullptr;
+	}
+	while (ok && got < count) {
+		int n = stb_vorbis_get_samples_short_interleaved(v, ch, pcm + (size_t)got * ch, (int)((count - got) * ch));
+		if (n <= 0)
+			break;
+		got += n;
+	}
+	stb_vorbis_close(v);
+	free(data);
+	if (!ok || !got) {
+		free(pcm);
+		return false;
+	}
+	Audio::Mixer *mixer = g_system->getMixer();
+	mixer->stopHandle(g_voiceHandle);
+	byte flags = Audio::FLAG_16BITS | Audio::FLAG_LITTLE_ENDIAN | (ch == 2 ? Audio::FLAG_STEREO : 0);
+	Audio::AudioStream *as = Audio::makeRawStream((const byte *)pcm, (int)(got * ch * sizeof(int16)),
+		rate, flags, DisposeAfterUse::YES);
+	mixer->playStream(Audio::Mixer::kSpeechSoundType, &g_voiceHandle, as);
+	return true;
+}
+
 } // End of anonymous namespace
 
 void installAudioHooks() {
+	Shared::Xeen::g_cdPlayHook = cdHook;
 	Shared::Xeen::g_songStreamHook = songHook;
 	Shared::Xeen::g_sfxStreamHook = sfxHook;
 	Shared::Xeen::g_vocStreamHook = vocHook;

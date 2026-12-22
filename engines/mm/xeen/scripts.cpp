@@ -1682,6 +1682,9 @@ bool Scripts::cmdPlayCD(ParamsIterator &params) {
 	start = convertCDTime(start);
 	finish = convertCDTime(finish);
 
+	if (Shared::Xeen::g_cdPlayHook && Shared::Xeen::g_cdPlayHook(trackNum, start, finish - start))
+		return true;
+
 	g_system->getAudioCDManager()->play(trackNum, 1, start, finish - start, false, Audio::Mixer::kSpeechSoundType);
 	return true;
 }

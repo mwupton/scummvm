@@ -39,6 +39,8 @@ namespace Xeen {
 extern Audio::AudioStream *(*g_songStreamHook)(const Common::Path &name, int side);
 extern Audio::AudioStream *(*g_sfxStreamHook)(uint effectOffset, int side);
 extern Audio::AudioStream *(*g_vocStreamHook)(const Common::Path &name, int side);
+/** Plays a slice of a CD track (in CD frames) from a recording file; returns false if none */
+extern bool (*g_cdPlayHook)(int track, int start, int length);
 
 class Sound {
 private:

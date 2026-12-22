@@ -38,6 +38,7 @@ namespace Xeen {
 Audio::AudioStream *(*g_songStreamHook)(const Common::Path &name, int side) = nullptr;
 Audio::AudioStream *(*g_sfxStreamHook)(uint effectOffset, int side) = nullptr;
 Audio::AudioStream *(*g_vocStreamHook)(const Common::Path &name, int side) = nullptr;
+bool (*g_cdPlayHook)(int track, int start, int length) = nullptr;
 
 void Sound::stopHiMusic() {
 	if (_mixer)

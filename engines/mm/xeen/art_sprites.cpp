@@ -90,8 +90,16 @@ bool Screen::artBegin(const Shared::Xeen::SpriteResource *res, const Shared::Xee
 	// Where on the screen is the destination?
 	const byte *base = (const byte *)getPixels();
 	const ptrdiff_t off = (const byte *)dest.getPixels() - base;
-	if (off < 0 || off >= (ptrdiff_t)pitch * h)
+	if (off < 0 || off >= (ptrdiff_t)pitch * h) {
+		if (res->filename().baseName().hasSuffixIgnoreCase(".mon")) {
+			// Original monsters are drawn into another buffer and show as stray pixels: remember where
+			const Common::Point fs = res->getFrameSize(frame);
+			if (_monRects.size() > 40)
+				_monRects.remove_at(0);
+			_monRects.push_back(Common::Rect(pos.x - 3, pos.y - 3, pos.x + fs.x + 3, pos.y + fs.y + 3));
+		}
 		return false;
+	}
 	const int ox = (int)(off % pitch), oy = (int)(off / pitch);
 
 	const Common::String name = lowerName(res->filename().baseName());
@@ -616,8 +624,13 @@ void Screen::applyArt(const Graphics::ManagedSurface &base, const Common::Rect &
 			for (int gx = inter.left; gx < inter.right; ++gx) {
 				const int fi = (gy - d->_foot.top) * fw + (gx - d->_foot.left);
 				// Inside a dialog: something else was drawn over this pixel after the picture
-				if (core[fi] && !_skinOn && newest[gy * SCREEN_WIDTH + gx] <= i && *(const byte *)base.getBasePtr(gx, gy) != cval[fi])
-					continue;
+				if (core[fi] && !_skinOn && newest[gy * SCREEN_WIDTH + gx] <= i && *(const byte *)base.getBasePtr(gx, gy) != cval[fi]) {
+					bool monster = false;
+					for (uint q = 0; q < _monRects.size() && !monster; ++q)
+						monster = _monRects[q].contains(gx, gy);
+					if (!monster)
+						continue;
+				}
 				if (_skinOn && (core[fi] ? *(const byte *)base.getBasePtr(gx, gy) != cval[fi] : *(const byte *)base.getBasePtr(gx, gy) != d->_bg[fi]))
 					continue;
 				const byte idx = core[fi] ? d->_bg[fi] : *(const byte *)base.getBasePtr(gx, gy);
@@ -683,6 +696,20 @@ void Screen::applyArt(const Graphics::ManagedSurface &base, const Common::Rect &
 						if (!sa && !core[fi]) {
 							// nothing of this picture here, keep what is already there
 							continue;
+						}
+						if (core[fi] && !layered && !_artKeep && sa / taps < 64) {
+							// The original sprite had a pixel here but the new picture has none, and what
+							// lay behind was not redrawn: take the colour of the nearest finished pixel to the left
+							for (int k = 1; k <= 6; ++k) {
+								const int nx = gx - k;
+								if (nx < game.left)
+									break;
+								const int nfi = fi - k;
+								if (nx >= d->_foot.left && core[nfi])
+									continue;
+								c = ((const uint32 *)_out.getBasePtr(ox + (nx - game.left) * scale + sx, oy + (gy - game.top) * scale + sy))[0];
+								break;
+							}
 						}
 						if (sa) {
 							const uint32 a = sa / taps;

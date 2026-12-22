@@ -203,6 +203,7 @@ private:
 	bool _layoutActive;
 	int _classicDepth;
 public:
+	Common::Array<Common::Rect> _monRects;	// where original monsters were drawn this frame
 	Common::Rect _panelRect;
 	int _panelM = 56;
 	bool _skinPanel = false;	// windows are drawn on the painted parchment panel

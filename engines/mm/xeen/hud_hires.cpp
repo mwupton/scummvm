@@ -297,10 +297,10 @@ bool Screen::renderMenuArt() {
 	if (menu) {
 		// The menu's own pixels, at the size and place the mouse expects
 		const int cx = (HI_WIDTH - SCREEN_WIDTH * 3) / 2, cy = (HI_HEIGHT - SCREEN_HEIGHT * 3) / 2;
-		for (int y = 24; y < 180; ++y) {
+		for (int y = 24; y < SCREEN_HEIGHT; ++y) {
 			const byte *src = (const byte *)getBasePtr(0, y);
 			const byte *org = &_menuBgOrig[y * SCREEN_WIDTH];
-			for (int x = 72; x < 248; ++x) {
+			for (int x = 40; x < 280; ++x) {
 				if (src[x] == org[x])
 					continue;
 				const uint32 c = _palArgb[src[x]];
@@ -312,7 +312,7 @@ bool Screen::renderMenuArt() {
 		}
 		// Redrawn button pictures go over the new background
 		_artKeep = true;
-		applyArt(*this, Common::Rect(72, 24, 248, 180), cx + 72 * 3, cy + 24 * 3, 3);
+		applyArt(*this, Common::Rect(40, 24, 280, SCREEN_HEIGHT), cx + 40 * 3, cy + 24 * 3, 3);
 		_artKeep = false;
 	}
 	return true;
@@ -620,11 +620,18 @@ void Screen::hudView(const Common::Rect &view) {
 	const Common::Rect src = HUD_VIEW_SRC;
 	const int w = src.width();
 	uint32 row[256];
+	// Pictures without new art are dimmed at night like the rest of the scenery
+	uint32 pal[256];
+	const bool night = nightOutdoors();
+	for (int i = 0; i < 256; ++i) {
+		const uint32 c = _palArgb[i];
+		pal[i] = night ? (0xFF000000 | ((((c >> 16) & 0xFF) * 97 >> 8) << 16) | ((((c >> 8) & 0xFF) * 115 >> 8) << 8) | (((c & 0xFF) * 174) >> 8)) : c;
+	}
 	for (int y = 0; y < view.height(); ++y) {
 		const byte *s = (const byte *)_comp.getBasePtr(src.left, src.top + y / 4);
 		if (y % 4 == 0) {
 			for (int x = 0; x < w; ++x)
-				row[x] = _palArgb[s[x]];
+				row[x] = pal[s[x]];
 		}
 		uint32 *d = (uint32 *)_out.getBasePtr(view.left, view.top + y);
 		if (y % 4 == 0) {

@@ -159,6 +159,9 @@ bool Screen::artBegin(const Shared::Xeen::SpriteResource *res, const Shared::Xee
 		return false;
 	}
 	d->_artFoot = foot;
+	// Only the 3D view is dimmed at night, never the interface pictures
+	if (d->_night && !HUD_VIEW_SRC.contains(foot.left + foot.width() / 2, foot.top + foot.height() / 2))
+		d->_night = false;
 	if (fac != 16) {
 		// The original sprite is scaled around its own origin: look wider, shrink when it is drawn
 		foot.extend(Common::Rect(px - fs.x, py - fs.y, px + fs.x * 2, py + fs.y * 2));

@@ -417,7 +417,7 @@ void Screen::monsterPose(const HiMonsterDraw &d, uint32 now, int &kind, int &fra
 Common::Rect Screen::monsterRect(const HiMonsterDraw &d, const Common::Rect &view) const {
 	const int size = monsterSize(d._scale16);
 	const int cx = view.left + (d._cx - HUD_VIEW_SRC.left) * 4;
-	const int feet = view.top + (d._feetY - HUD_VIEW_SRC.top) * 4;
+	const int feet = MIN(view.top + (d._feetY - HUD_VIEW_SRC.top) * 4, view.bottom - 12);
 	return Common::Rect(cx - size * 3 / 10, feet - size * 680 / 720 + size / 8, cx + size * 3 / 10, feet);
 }
 
@@ -429,7 +429,7 @@ void Screen::drawMonster(const HiMonsterDraw &d, int kind, int frame, const Comm
 	if (size < 4)
 		return;
 	const int cx = view.left + (d._cx - HUD_VIEW_SRC.left) * 4;
-	const int feet = view.top + (d._feetY - HUD_VIEW_SRC.top) * 4 + size * lowerPercent / 100;
+	const int feet = MIN(view.top + (d._feetY - HUD_VIEW_SRC.top) * 4, view.bottom - 12) + size * lowerPercent / 100;
 	const int left = cx - size / 2;
 	const int top = feet - size * 680 / 720;
 

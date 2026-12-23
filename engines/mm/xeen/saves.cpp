@@ -45,6 +45,7 @@ SavesManager::~SavesManager() {
 	FileManager &files = *g_vm->_files;
 	delete files._xeenSave;
 	delete files._darkSave;
+	files._xeenSave = files._darkSave = files._currentSave = nullptr;
 }
 
 static const char *const SAVEGAME_STR = "XEEN";
@@ -215,6 +216,7 @@ void SavesManager::newGame() {
 	delete files._darkSave;
 	files._xeenSave = nullptr;
 	files._darkSave = nullptr;
+	files._currentSave = nullptr;	// would point at the deleted archive
 
 	// Reset any combat information from the previous game
 	g_vm->_combat->reset();

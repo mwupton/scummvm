@@ -34,6 +34,7 @@ namespace WorldOfXeen {
 		cloudsCtr = 1
 
 bool CloudsCutscenes::showCloudsIntro() {
+	PointerHidden noPointer;
 	EventsManager &events = *g_vm->_events;
 	FileManager &files = *g_vm->_files;
 	Screen &screen = *g_vm->_screen;
@@ -386,7 +387,7 @@ bool CloudsCutscenes::showCloudsIntroInner() {
 }
 
 void CloudsCutscenes::showCloudsEnding(uint finalScore) {
-	ClassicDisplay classic(g_vm->_screen);
+	ClassicDisplay classic(g_vm->_screen, true);
 	EventsManager &events = *g_vm->_events;
 	FileManager &files = *g_vm->_files;
 	Sound &sound = *g_vm->_sound;

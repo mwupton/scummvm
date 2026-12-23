@@ -297,13 +297,72 @@ void Screen::renderCine() {
 		}
 	}
 
-	// Subtitles in the pack font, in a dark band at the bottom
+	// Subtitles in the pack font: whole words, up to two lines, centred in a dark band
+	// at the bottom, about twice the size of the old single line
 	if (!_cine._subtitle.empty()) {
-		const HiFont *f = _art.font("b15");
+		const HiFont *f = _art.font("b18");
 		if (f) {
-			const Common::String text = HiRes::fitText(f, _cine._subtitle, 1120);
-			HiRes::fillRect(_out, Common::Rect(0, HI_HEIGHT - 74, HI_WIDTH, HI_HEIGHT - 20), 0, 0, 0, 150);
-			HiRes::drawTextCentered(_out, f, HI_WIDTH / 2, HI_HEIGHT - 62, text, 255, 244, 214);
+			const int maxW = 1180;
+			const double scales[] = { 1.8, 1.5, 1.25, 1.0 };
+			Common::StringArray lines;
+			double k = 1.0;
+			for (int si = 0; si < 4; ++si) {
+				k = scales[si];
+				lines.clear();
+				Common::String cur;
+				Common::StringTokenizer wt(_cine._subtitle, " ");
+				while (!wt.empty()) {
+					const Common::String w = wt.nextToken();
+					const Common::String t = cur.empty() ? w : cur + " " + w;
+					if (!cur.empty() && HiRes::textWidth(f, t) * k > maxW) {
+						lines.push_back(cur);
+						cur = w;
+					} else {
+						cur = t;
+					}
+				}
+				if (!cur.empty())
+					lines.push_back(cur);
+				if (lines.size() <= 2)
+					break;
+			}
+			const int lineH = (int)(f->_ch * k + 0.5);
+			const int bandH = (int)lines.size() * lineH + 14;
+			const int bandTop = HI_HEIGHT - 6 - bandH;
+			HiRes::fillRect(_out, Common::Rect(0, bandTop, HI_WIDTH, HI_HEIGHT - 6), 0, 0, 0, 160);
+			for (uint li = 0; li < lines.size(); ++li) {
+				// The line is drawn white on black at the font size, then scaled up
+				const int tw = HiRes::textWidth(f, lines[li]) + 4, th = f->_ch + 2;
+				Graphics::ManagedSurface tmp(tw, th, _out.format);
+				tmp.fillRect(Common::Rect(0, 0, tw, th), 0xFF000000);
+				HiRes::drawText(tmp, f, 2, 1, lines[li], 255, 255, 255, false);
+				const int dw = (int)(tw * k), dh = (int)(th * k);
+				const int dx0 = (HI_WIDTH - dw) / 2, dy0 = bandTop + 7 + (int)li * lineH;
+				for (int pass = 0; pass < 2; ++pass) {
+					const int off = pass == 0 ? 2 : 0;	// shadow first
+					const int cr = pass == 0 ? 0 : 255, cg = pass == 0 ? 0 : 244, cb = pass == 0 ? 0 : 214;
+					for (int y = 0; y < dh; ++y) {
+						const int oy = dy0 + y + off;
+						if (oy < 0 || oy >= HI_HEIGHT)
+							continue;
+						const uint32 *src = (const uint32 *)tmp.getBasePtr(0, MIN((int)(y / k), th - 1));
+						uint32 *d = (uint32 *)_out.getBasePtr(0, oy);
+						for (int x = 0; x < dw; ++x) {
+							const int ox = dx0 + x + off;
+							if (ox < 0 || ox >= HI_WIDTH)
+								continue;
+							const int a = (src[MIN((int)(x / k), tw - 1)] >> 16) & 255;
+							if (!a)
+								continue;
+							const uint32 c = d[ox];
+							const int r = (((c >> 16) & 255) * (255 - a) + cr * a) / 255;
+							const int g = (((c >> 8) & 255) * (255 - a) + cg * a) / 255;
+							const int b = ((c & 255) * (255 - a) + cb * a) / 255;
+							d[ox] = 0xFF000000 | (r << 16) | (g << 8) | b;
+						}
+					}
+				}
+			}
 		}
 	}
 

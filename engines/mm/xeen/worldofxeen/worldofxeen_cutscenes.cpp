@@ -30,7 +30,7 @@ namespace Xeen {
 namespace WorldOfXeen {
 
 void WorldOfXeenCutscenes::showWorldOfXeenEnding(GooberState state, uint score) {
-	ClassicDisplay classic(_vm->_screen);
+	ClassicDisplay classic(_vm->_screen, true);
 	FileManager &files = *_vm->_files;
 	Screen &screen = *_vm->_screen;
 	Sound &sound = *_vm->_sound;

@@ -164,6 +164,7 @@ bool DarkSideCutscenes::showDarkSideTitle(bool seenIntro) {
 }
 
 bool DarkSideCutscenes::showDarkSideIntro(bool seenIntro) {
+	PointerHidden noPointer;
 	FileManager &files = *g_vm->_files;
 	Screen &screen = *g_vm->_screen;
 	Sound &sound = *g_vm->_sound;
@@ -838,7 +839,7 @@ bool DarkSideCutscenes::showWorldOfXeenLogo() {
 }
 
 void DarkSideCutscenes::showDarkSideEnding(uint endingScore) {
-	ClassicDisplay classic(g_vm->_screen);
+	ClassicDisplay classic(g_vm->_screen, true);
 	FileManager &files = *g_vm->_files;
 	Screen &screen = *g_vm->_screen;
 	Sound &sound = *g_vm->_sound;

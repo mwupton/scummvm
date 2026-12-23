@@ -151,6 +151,10 @@ public:
 	 * number of the sprite file and monsterId the index in the monster list
 	 */
 	HiMonsterSet *monsterSet(int cc, int picture, int monsterId);
+	/** True if the picture is already in memory */
+	bool isCached(const Common::String &rel) const { return _images.contains(rel); }
+	/** True if the file exists in the pack */
+	bool hasFile(const Common::String &rel) const { return nodeFor(rel).isReadable(); }
 	/** Folder of the art pack, for log lines */
 	Common::String rootPath() const { return _rootNode.getPath().toString(Common::Path::kNativeSeparator); }
 

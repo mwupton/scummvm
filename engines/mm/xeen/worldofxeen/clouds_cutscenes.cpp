@@ -386,6 +386,7 @@ bool CloudsCutscenes::showCloudsIntroInner() {
 }
 
 void CloudsCutscenes::showCloudsEnding(uint finalScore) {
+	ClassicDisplay classic(g_vm->_screen);
 	EventsManager &events = *g_vm->_events;
 	FileManager &files = *g_vm->_files;
 	Sound &sound = *g_vm->_sound;

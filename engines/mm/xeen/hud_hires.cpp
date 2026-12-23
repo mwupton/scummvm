@@ -714,6 +714,27 @@ void Screen::hudView(const Common::Rect &view) {
 		const uint32 c = _palArgb[i];
 		pal[i] = night ? (0xFF000000 | ((((c >> 16) & 0xFF) * 97 >> 8) << 16) | ((((c >> 8) & 0xFF) * 115 >> 8) << 8) | (((c & 0xFF) * 174) >> 8)) : c;
 	}
+	// While the redrawn pictures of a new view are still loading, the original pixels must not show:
+	// keep the view dark (for a few seconds at most, in case a view has no redrawn art at all)
+	{
+		int covered = 0;
+		for (uint i = 0; i < _artDraws.size(); ++i) {
+			const Common::Rect r = _artDraws[i]->_foot.findIntersectingRect(src);
+			if (!r.isEmpty())
+				covered += r.width() * r.height();
+		}
+		const uint32 nowMs = g_system->getMillis();
+		if (covered * 4 >= src.width() * src.height()) {
+			_lowCoverSince = 0;
+		} else {
+			if (!_lowCoverSince)
+				_lowCoverSince = nowMs;
+			if (nowMs - _lowCoverSince < 8000) {
+				HiRes::fillRect(_out, view, 0, 0, 0);
+				return;
+			}
+		}
+	}
 	for (int y = 0; y < view.height(); ++y) {
 		const byte *s = (const byte *)_comp.getBasePtr(src.left, src.top + y / 4);
 		if (y % 4 == 0) {

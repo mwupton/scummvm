@@ -49,6 +49,15 @@ bool Screen::cineShow(const Common::String &id) {
 		_art.readLines("movies/scenes.txt", _cineLines);
 	}
 
+	debug(1, "Cine scene %s", id.c_str());
+	// A picture that is not in memory yet takes a while to load: show black meanwhile,
+	// not the screen that was there
+	const Common::String bgRel = "movies/" + id + ".png";
+	if (!_art.isCached(bgRel) && _art.hasFile(bgRel)) {
+		_out.fillRect(Common::Rect(0, 0, HI_WIDTH, HI_HEIGHT), 0xFF000000);
+		g_system->copyRectToScreen(_out.getPixels(), _out.pitch, 0, 0, HI_WIDTH, HI_HEIGHT);
+		updateScreen();
+	}
 	CineScene sc;
 	sc._id = id;
 	sc._bg = _art.image("movies/" + id + ".png");

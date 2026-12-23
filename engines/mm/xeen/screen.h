@@ -374,6 +374,7 @@ private:
 	void renderClassic3x();
 	void renderDeathScene();
 	bool _deathMode = false;
+	uint32 _lowCoverSince = 0;
 	Graphics::ManagedSurface _deathBack;
 	void renderLegacy();
 	void renderHud();

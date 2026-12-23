@@ -181,6 +181,8 @@ private:
 	XSurface _pages[2];
 	XSurface _savedScreens[10];
 	bool _fadeIn;
+	bool _inFade;
+	int _cineFade;		// 0-256: how bright the palette is, for the movie scenes
 
 	/**
 	 * Mark the entire screen for drawing
@@ -392,7 +394,47 @@ private:
 	int monsterSize(int scale16) const;
 	const HiFont *hf(const char *name) { return _art.font(name); }
 	Common::Point hudMouseToGame(const Common::Point &pt) const;
+	/*---- Cinematic movie scenes (pack/movies, see MOVIES.md) ----*/
+	struct CineLayer {
+		Common::String _name;
+		int _x, _y, _fps;
+		int _mode;				// 0 loop, 1 talk, 2 once
+		double _dx, _dy;		// drift, pixels per second
+		Common::Array<const HiImage *> _imgs;
+		CineLayer() : _x(0), _y(0), _fps(6), _mode(0), _dx(0), _dy(0) {}
+	};
+	struct CineScene {
+		bool _on;
+		Common::String _id;
+		const HiImage *_bg;
+		double _from[4], _to[4];
+		double _secs;
+		uint32 _t0;
+		Common::Array<CineLayer> _layers;
+		Common::Array<Common::Rect> _overlays;	// rectangles (game pixels) of the original screen kept on top
+		Common::String _subtitle;
+		CineScene() : _on(false), _bg(nullptr), _secs(0), _t0(0) {
+			for (int i = 0; i < 4; ++i) _from[i] = _to[i] = 0;
+		}
+	} _cine;
+	Common::StringArray _cineLines;
+	bool _cineLinesLoaded;
+	void renderCine();
 public:
+	/**
+	 * Shows the redrawn movie scene with the given id (such as "dk01") over the whole
+	 * window, instead of the original picture. Returns false if the scene has no files,
+	 * in which case the original movie is shown. A scene stays until the next call
+	 * or cineEnd
+	 */
+	bool cineShow(const Common::String &id);
+	void cineEnd();
+	bool cineActive() const { return _cine._on; }
+	/**
+	 * The subtitle text to draw over the scene ("" for none)
+	 */
+	void cineSubtitle(const Common::String &text) { _cine._subtitle = text; }
+
 	/**
 	 * Returns true when the game is shown in the 1280x720 true colour mode
 	 */

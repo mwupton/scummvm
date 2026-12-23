@@ -203,6 +203,19 @@ void Screen::noteKey(const Common::KeyState &key) {
 
 void Screen::updateHires() {
 	_dirtyRects.merge();
+	if (_cine._on) {
+		const uint32 t = g_system->getMillis();
+		if (t - _hiLastDraw >= 25 || t < _hiLastDraw) {
+			_hiLastDraw = t;
+			_hiMode = HM_CLASSIC;
+			_hiLastMode = HM_CLASSIC;
+			renderCine();
+			g_system->copyRectToScreen(_out.getPixels(), _out.pitch, 0, 0, HI_WIDTH, HI_HEIGHT);
+			updateScreen();
+		}
+		_dirtyRects.clear();
+		return;
+	}
 	bool fullScreen;
 	const bool wanted = layoutWanted(fullScreen);
 	const uint32 now = g_system->getMillis();

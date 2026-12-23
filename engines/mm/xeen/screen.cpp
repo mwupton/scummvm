@@ -100,6 +100,9 @@ Common::Rect partyRow(int i) {
 
 Screen::Screen(XeenEngine *vm) : _vm(vm) {
 	_fadeIn = false;
+	_inFade = false;
+	_cineFade = 256;
+	_cineLinesLoaded = false;
 	_artCur = nullptr;
 	_hudLastUpdate = 0;
 	_hudSpellCaster = nullptr;
@@ -219,6 +222,12 @@ bool Screen::hiresWanted() {
 }
 
 void Screen::setGamePalette(const byte *pal, int start, int count) {
+	if (!_inFade) {
+		bool lit = false;
+		for (int i = 0; i < count * 3 && !lit; ++i)
+			lit = pal[i] != 0;
+		_cineFade = lit ? 256 : 0;
+	}
 	if (_hires) {
 		memcpy(&_curPal[start * 3], pal, count * 3);
 		for (int i = start; i < start + count && i < 256; ++i)
@@ -2127,6 +2136,7 @@ void Screen::fadeOut(int step) {
 }
 
 void Screen::fadeInner(int step) {
+	_inFade = true;
 	for (int idx = 128; idx >= 0 && !_vm->shouldExit(); idx -= step) {
 		int val = MAX(idx, 0);
 		bool flag = !_fadeIn;
@@ -2134,6 +2144,7 @@ void Screen::fadeInner(int step) {
 			val = -(val - 128);
 			flag = step != 0x81;
 		}
+		_cineFade = CLIP(val * 2, 0, 256);
 
 		if (!flag) {
 			step = 0x80;
@@ -2149,6 +2160,7 @@ void Screen::fadeInner(int step) {
 		_vm->_events->pollEventsAndWait();
 	}
 
+	_inFade = false;
 	update();
 }
 

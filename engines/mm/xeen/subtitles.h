@@ -34,7 +34,7 @@ private:
 	int _lineNum;
 	SpriteResource *_boxSprites;
 	int _lineEnd, _lineSize;
-	Common::String _displayLine;
+	Common::String _displayLine, _cineText;
 private:
 	/**
 	 * Loads the string list of all subtitles

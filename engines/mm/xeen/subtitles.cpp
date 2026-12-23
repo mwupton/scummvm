@@ -180,7 +180,8 @@ void Subtitles::show() {
 			markTime();
 		}
 
-		g_vm->_screen->cineSubtitle(_cineText);
+		// The movie scenes show the whole line, as words, not the typed-out part
+		g_vm->_screen->cineSubtitle(_lineNum < (int)_lines.size() ? _lines[_lineNum] : _cineText);
 
 		// Draw the box sprite
 		if (!_boxSprites)

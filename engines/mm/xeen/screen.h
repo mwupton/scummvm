@@ -27,6 +27,7 @@
 #include "common/keyboard.h"
 #include "graphics/font.h"
 #include "graphics/screen.h"
+#include "graphics/cursorman.h"
 #include "mm/xeen/font.h"
 #include "mm/xeen/hires.h"
 #include "mm/xeen/sprites.h"
@@ -711,9 +712,37 @@ public:
 class ClassicDisplay {
 private:
 	Screen *_screen;
+	bool _hidPointer;
 public:
-	ClassicDisplay(Screen *screen) : _screen(screen) { _screen->pushClassic(); }
-	~ClassicDisplay() { _screen->popClassic(); }
+	ClassicDisplay(Screen *screen, bool hidePointer = false) : _screen(screen), _hidPointer(false) {
+		_screen->pushClassic();
+		if (hidePointer && CursorMan.isVisible()) {
+			CursorMan.showMouse(false);
+			_hidPointer = true;
+		}
+	}
+	~ClassicDisplay() {
+		_screen->popClassic();
+		if (_hidPointer)
+			CursorMan.showMouse(true);
+	}
+};
+
+/**
+ * Hides the mouse pointer for as long as it exists (movies)
+ */
+class PointerHidden {
+private:
+	bool _hid;
+public:
+	PointerHidden() : _hid(CursorMan.isVisible()) {
+		if (_hid)
+			CursorMan.showMouse(false);
+	}
+	~PointerHidden() {
+		if (_hid)
+			CursorMan.showMouse(true);
+	}
 };
 
 } // End of namespace Xeen

@@ -129,9 +129,10 @@ struct HiArtDraw {
 	bool _btn;					// drawn as a dialog button
 	bool _night;				// darkened: outdoor picture at night
 	bool _dim;					// natural surface under a cave or dungeon roof: darker and cooler
+	bool _full;					// opaque picture that covers the whole footprint and hides older draws
 	bool _wide;					// footprint is a search area, shrunk when drawing ends
 	Common::Rect _artFoot;		// footprint of the picture itself
-	HiArtDraw() : _btn(false), _night(false), _dim(false), _wide(false), _img(nullptr), _ix(0), _iy(0), _flip(false), _fac16(16), _res(4) {}
+	HiArtDraw() : _btn(false), _full(false), _night(false), _dim(false), _wide(false), _img(nullptr), _ix(0), _iy(0), _flip(false), _fac16(16), _res(4) {}
 };
 
 void drawNineSlice(Graphics::ManagedSurface &dst, const HiImage &img, const Common::Rect &r, int m, int shadowAlpha, const Common::Rect *clip);

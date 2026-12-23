@@ -866,6 +866,7 @@ bool DarkSideCutscenes::showDarkSideEnding1() {
 
 	sound.playSong("dngon3.m");
 	screen.loadBackground("scene1.raw");
+	screen.cineShow("de01");
 	screen.loadPalette("endgame.pal");
 	screen.update();
 
@@ -874,6 +875,7 @@ bool DarkSideCutscenes::showDarkSideEnding1() {
 
 	screen.fadeOut();
 	screen.loadBackground("scene2-b.raw");
+	screen.cineShow("de02");
 	screen.update();
 	screen.saveBackground();
 	SpriteResource::setClippedBottom(171);
@@ -908,6 +910,7 @@ bool DarkSideCutscenes::showDarkSideEnding1() {
 
 	// Show the entire throne room
 	screen.loadBackground("mainback.raw");
+	screen.cineShow("de03");
 	SpriteResource sc03a("sc03a.end"), sc03b("sc03b.end"), sc03c("sc03c.end");
 	sc03a.draw(0, 0, Common::Point(250, 0));
 
@@ -945,6 +948,7 @@ bool DarkSideCutscenes::showDarkSideEnding1() {
 
 	// Box throwing
 	screen.loadBackground("scene4.raw");
+	screen.cineShow("de04");
 	screen.loadPage(0);
 	screen.loadBackground("scene4-1.raw");
 	screen.loadPage(1);
@@ -989,6 +993,7 @@ bool DarkSideCutscenes::showDarkSideEnding1() {
 	screen.freePages();
 	screen.fadeOut();
 	screen.loadBackground("sc050001.raw");
+	screen.cineShow("de05");
 	screen.update();
 	screen.saveBackground();
 	screen.fadeIn();
@@ -1024,6 +1029,7 @@ bool DarkSideCutscenes::showDarkSideEnding1() {
 		SpriteResource("sc06a.end"), SpriteResource("sc06b.end")
 	};
 	screen.loadBackground("mainback.raw");
+	screen.cineShow("de06");
 	screen.saveBackground();
 	sc06[0].draw(0, 0);
 	screen.update();
@@ -1055,6 +1061,7 @@ bool DarkSideCutscenes::showDarkSideEnding1() {
 	};
 
 	screen.loadBackground("sc070001.raw");
+	screen.cineShow("de07");
 	screen.saveBackground();
 	screen.update();
 	screen.fadeIn();
@@ -1086,6 +1093,7 @@ bool DarkSideCutscenes::showDarkSideEnding2() {
 	Sound &sound = *g_vm->_sound;
 
 	// Corak?!
+	screen.cineShow("de08");
 	sound.playVoice("corak2.voc");
 
 	// Yep, that's my name, don't wear it out
@@ -1114,6 +1122,7 @@ bool DarkSideCutscenes::showDarkSideEnding2() {
 	SpriteResource sc09("sc09.end");
 
 	screen.loadBackground("sc090001.raw");
+	screen.cineShow("de09");
 	screen.saveBackground();
 	screen.update();
 
@@ -1134,6 +1143,7 @@ bool DarkSideCutscenes::showDarkSideEnding2() {
 	sc09.clear();
 
 	// Nor do you!
+	screen.cineShow("de10");
 	SpriteResource sc10("sc10.end");
 	_subtitles.setLine(25);
 
@@ -1157,6 +1167,7 @@ bool DarkSideCutscenes::showDarkSideEnding2() {
 	sound.playSong("dngon2.m");
 	screen.fadeOut();
 	screen.loadBackground("blank.raw");
+	screen.cineShow("de11");
 	screen.saveBackground();
 
 	for (int idx = 0; idx < 15; ++idx) {
@@ -1193,12 +1204,14 @@ bool DarkSideCutscenes::showDarkSideEnding2() {
 	sc11.clear();
 	screen.fadeOut();
 	screen.loadBackground("scene12.raw");
+	screen.cineShow("de12");
 	screen.update();
 	screen.fadeIn();
 	WAIT(30);
 	screen.fadeOut();
 
 	// I'm ready for you this time
+	screen.cineShow("de13");
 	SpriteResource sc13("sc13.end");
 	_subtitles.setLine(26);
 	sound.setMusicPercent(38);
@@ -1229,6 +1242,7 @@ bool DarkSideCutscenes::showDarkSideEnding2() {
 
 	screen.fadeOut();
 	screen.loadBackground("blank.raw");
+	screen.cineShow("de14");
 	screen.saveBackground();
 
 	sc14.draw(0, 0, Common::Point(37, 37));
@@ -1260,6 +1274,7 @@ bool DarkSideCutscenes::showDarkSideEnding3() {
 	// Fighting start
 	SpriteResource sc15("sc15.end");
 	screen.loadBackground("mainback.raw");
+	screen.cineShow("de15");
 	screen.saveBackground();
 	sc15.draw(0, 0, Common::Point(52, 84));
 	screen.update();
@@ -1280,6 +1295,7 @@ bool DarkSideCutscenes::showDarkSideEnding3() {
 	sound.stopSound();
 
 	// I can not fail
+	screen.cineShow("de16");
 	SpriteResource sc16("sc16.end");
 	_subtitles.setLine(28);
 
@@ -1288,6 +1304,7 @@ bool DarkSideCutscenes::showDarkSideEnding3() {
 	screen.loadBackground("scene4-1.raw");
 	screen.loadPage(1);
 	screen.loadBackground("sc170001.raw");
+	screen.cineShow("de17");
 	screen.saveBackground();
 	screen.horizMerge(0);
 	sc16.draw(0, 0, Common::Point(7, 29));
@@ -1348,6 +1365,7 @@ bool DarkSideCutscenes::showDarkSideEnding3() {
 		SpriteResource("sc18c.end"), SpriteResource("sc18d.end")
 	};
 	screen.loadBackground("sc180001.raw");
+	screen.cineShow("de18");
 	screen.saveBackground();
 	screen.update();
 	screen.fadeIn();
@@ -1368,6 +1386,7 @@ bool DarkSideCutscenes::showDarkSideEnding3() {
 	// Closeup of Corak bleeding
 	SpriteResource sc19("sc19.end");
 	screen.loadBackground("sc190001.raw");
+	screen.cineShow("de19");
 	screen.saveBackground();
 	screen.update();
 
@@ -1389,6 +1408,7 @@ bool DarkSideCutscenes::showDarkSideEnding3() {
 	sound.setMusicPercent(75);
 	sound.playSong("sf17.m");
 	screen.loadBackground("blank.raw");
+	screen.cineShow("de20");
 	screen.saveBackground();
 	screen.update();
 	screen.fadeIn();
@@ -1410,6 +1430,7 @@ bool DarkSideCutscenes::showDarkSideEnding3() {
 	SpriteResource sc21("sc21.end");
 	File alien2("alien2.voc");
 	screen.loadBackground("mainback.raw");
+	screen.cineShow("de21");
 	screen.saveBackground();
 	sc21.draw(0, 0, Common::Point(133, 81));
 	screen.update();
@@ -1432,12 +1453,14 @@ bool DarkSideCutscenes::showDarkSideEnding3() {
 	alien2.close();
 
 	// Sheltem fires force sphere at Corak
+	screen.cineShow("de22");
 	SpriteResource sc22("sc22.end");
 	screen.loadBackground("scene4.raw");
 	screen.loadPage(0);
 	screen.loadBackground("scene4-1.raw");
 	screen.loadPage(1);
 	screen.loadBackground("sc230001.raw");
+	screen.cineShow("de23");
 	screen.saveBackground();
 	screen.horizMerge(SCREEN_WIDTH);
 
@@ -1515,6 +1538,7 @@ bool DarkSideCutscenes::showDarkSideEnding4() {
 	};
 
 	screen.loadBackground("mainback.raw");
+	screen.cineShow("de24");
 	screen.saveBackground();
 	sc24[0].draw(0, 0, Common::Point(148, 0));
 	screen.update();
@@ -1546,6 +1570,7 @@ bool DarkSideCutscenes::showDarkSideEnding4() {
 	_subtitles.setLine(29);
 
 	screen.loadBackground("sc250001.raw");
+	screen.cineShow("de25");
 	screen.saveBackground();
 	sc25.draw(0, 0, Common::Point(27, 30));
 	screen.update();
@@ -1571,6 +1596,7 @@ bool DarkSideCutscenes::showDarkSideEnding4() {
 	_subtitles.setLine(30);
 
 	screen.loadBackground("sc260001.raw");
+	screen.cineShow("de26");
 	screen.saveBackground();
 	_subtitles.show();
 	sound.playVoice("ido2.voc");
@@ -1584,6 +1610,7 @@ bool DarkSideCutscenes::showDarkSideEnding4() {
 	}
 
 	screen.loadBackground("sc270001.raw");
+	screen.cineShow("de27");
 	screen.saveBackground();
 
 	while (sound.isSoundPlaying() && !g_vm->shouldExit()) {
@@ -1626,6 +1653,7 @@ bool DarkSideCutscenes::showDarkSideEnding4() {
 	sound.playSong("dungeon2.m");
 	screen.fadeOut();
 	screen.loadBackground("mainback.raw");
+	screen.cineShow("de28");
 	screen.saveBackground();
 
 	sc28[0].draw(0, 0, Common::Point(74, 0));
@@ -1659,6 +1687,7 @@ bool DarkSideCutscenes::showDarkSideEnding4() {
 	};
 
 	screen.loadBackground("sc290001.raw");
+	screen.cineShow("de29");
 	screen.saveBackground();
 	screen.fadeIn();
 
@@ -1686,6 +1715,7 @@ bool DarkSideCutscenes::showDarkSideEnding4() {
 	}
 
 	screen.fadeOut();
+	screen.cineEnd();
 	sound.stopSong();
 	return true;
 }

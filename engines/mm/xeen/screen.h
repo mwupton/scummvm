@@ -434,8 +434,10 @@ private:
 		const HiImage *_monImg;			// a redrawn game monster shown in the mirror (ce08)
 		double _mir[4];					// where: x, y, w, h in picture pixels
 		double _monDx, _monDy;
-		CineScene() : _on(false), _bg(nullptr), _secs(0), _t0(0), _monImg(nullptr), _monDx(0), _monDy(0) {
-			for (int i = 0; i < 4; ++i) { _from[i] = _to[i] = 0; _mir[i] = 0; }
+		bool _oval;					// the monster is clipped to an oval: centre x y, half width, half height
+		double _ov[4];
+		CineScene() : _on(false), _oval(false), _bg(nullptr), _secs(0), _t0(0), _monImg(nullptr), _monDx(0), _monDy(0) {
+			for (int i = 0; i < 4; ++i) { _from[i] = _to[i] = 0; _mir[i] = 0; _ov[i] = 0; }
 		}
 	} _cine;
 	Common::StringArray _cineLines;

@@ -50,6 +50,16 @@ bool Screen::cineShow(const Common::String &id) {
 	}
 
 	debug(1, "Cine scene %s", id.c_str());
+	// A scene is only played if scenes.txt has a "scene <id>" line for it
+	bool listed = false;
+	for (uint i = 0; i < _cineLines.size() && !listed; ++i) {
+		Common::StringTokenizer t(_cineLines[i], " \t");
+		Common::String a = t.empty() ? Common::String() : t.nextToken();
+		Common::String b = t.empty() ? Common::String() : t.nextToken();
+		listed = (a == "scene" && b == id);
+	}
+	if (!listed)
+		return false;
 	// A picture that is not in memory yet takes a while to load: show black meanwhile,
 	// not the screen that was there
 	const Common::String bgRel = "movies/" + id + ".png";

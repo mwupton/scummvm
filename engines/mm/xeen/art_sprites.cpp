@@ -24,6 +24,7 @@
 // that the game logic does not change; the redrawn picture is put over the
 // scaled screen for as long as the original pixels are still there
 
+#include "common/hashmap.h"
 #include "common/file.h"
 #include "mm/xeen/screen.h"
 #include "mm/xeen/files.h"
@@ -226,7 +227,9 @@ void Screen::artEnd() {
 			}
 		}
 	}
+	bool watchAll = false;
 	if (d->_core.empty() || (foot.width() * foot.height() > 3000 && (int)d->_core.size() * 20 < foot.width() * foot.height())) {
+		watchAll = true;
 		d->_core.clear();
 		d->_coreVal.clear();
 		// The original sprite changed nothing (it matches what was there): watch every pixel
@@ -248,6 +251,26 @@ void Screen::artEnd() {
 			}
 		}
 		d->_btn = true;
+	}
+	// A picture that is opaque, covers a whole older footprint and is drawn on every pixel
+	// of its own (full-screen scenes such as the laughing Xeen) hides the older ones: drop them
+	// so they are not composited on every update
+	if (!_btnDraw && d->_img && !d->_night && foot.width() * foot.height() >= 300 * 180) {
+		bool isOpaque = true;
+		const HiImage::Level &lv = d->_img->_lv[0];
+		for (uint i = 0; i < lv._px.size() && isOpaque; i += 7)
+			isOpaque = (lv._px[i] >> 24) == 255;
+		const int W = d->_img->width() * d->_fac16 / 16 / d->_res, H = d->_img->height() * d->_fac16 / 16 / d->_res;
+		const Common::Rect pic(d->_ix / d->_res, d->_iy / d->_res, d->_ix / d->_res + W, d->_iy / d->_res + H);
+		if (isOpaque && pic.contains(foot)) {
+			d->_full = foot.width() * foot.height() >= 300 * 180;
+			for (int i = (int)_artDraws.size() - 1; i >= 0; --i) {
+				if (!_artDraws[i]->_btn && pic.contains(_artDraws[i]->_foot)) {
+					delete _artDraws[i];
+					_artDraws.remove_at(i);
+				}
+			}
+		}
 	}
 	// Older pictures that this one covers are gone
 	for (int i = (int)_artDraws.size() - 1; i >= 0; --i) {
@@ -609,11 +632,53 @@ void Screen::applyArt(const Graphics::ManagedSurface &base, const Common::Rect &
 	}
 
 	Common::Array<byte> written((game.width()) * game.height(), 0);
-	for (int i = 0; i < (int)_artDraws.size(); ++i) {
+	// A valid, fully opaque full-screen picture hides everything drawn before it
+	int firstDraw = 0;
+	for (int i = (int)_artDraws.size() - 1; i >= 0 && !_skinOn; --i) {
+		const HiArtDraw *d = _artDraws[i];
+		if (valid[i] && d->_full && !d->_flip && d->_fac16 == 16 && !d->_night && !d->_dim && d->_foot.contains(game)) {
+			firstDraw = i;
+			break;
+		}
+	}
+	for (int i = firstDraw; i < (int)_artDraws.size(); ++i) {
 		HiArtDraw *d = _artDraws[i];
 		const Common::Rect inter = d->_foot.findIntersectingRect(game);
 		if (inter.isEmpty() || !valid[i])
 			continue;
+		if (i == firstDraw && d->_full && !_skinOn && !d->_flip && d->_fac16 == 16 && !d->_night && !d->_dim && d->_foot.contains(game)) {
+			// Fast path: plain copy of the picture, one sample for each output pixel
+			const HiImage::Level &flv = d->_img->_lv[0];
+			const int res = d->_res;
+			for (int gy = inter.top; gy < inter.bottom; ++gy) {
+				for (int sy = 0; sy < scale; ++sy) {
+					uint32 *dst = (uint32 *)_out.getBasePtr(ox + (inter.left - game.left) * scale, oy + (gy - game.top) * scale + sy);
+					const int tpy = (gy * 16 * res + ((sy * 2 + 1) * 8 * res) / scale) / 16;
+					const int ay = tpy - d->_iy;
+					for (int gx = inter.left; gx < inter.right; ++gx) {
+						for (int sx = 0; sx < scale; ++sx, ++dst) {
+							const int tpx = (gx * 16 * res + ((sx * 2 + 1) * 8 * res) / scale) / 16;
+							const int ax = tpx - d->_ix;
+							if (tpx < d->_clip4.left || tpx >= d->_clip4.right || tpy < d->_clip4.top || tpy >= d->_clip4.bottom ||
+									ax < 0 || ax >= flv._w || ay < 0 || ay >= flv._h)
+								continue;
+							const uint32 sp = flv._px[ay * flv._w + ax];
+							const uint32 a = sp >> 24;
+							if (a == 255) {
+								*dst = sp;
+							} else if (a) {
+								const uint32 c = *dst, ia = 255 - a;
+								const uint32 r = ((sp >> 16) & 0xFF) + (((c >> 16) & 0xFF) * ia) / 255;
+								const uint32 g = ((sp >> 8) & 0xFF) + (((c >> 8) & 0xFF) * ia) / 255;
+								const uint32 b = (sp & 0xFF) + ((c & 0xFF) * ia) / 255;
+								*dst = 0xFF000000 | (MIN(r, 255U) << 16) | (MIN(g, 255U) << 8) | MIN(b, 255U);
+							}
+						}
+					}
+				}
+			}
+			continue;
+		}
 		// Inside a dialog only pictures that lie within the window belong to it
 		if (_skinOn && !d->_btn && game.findIntersectingRect(d->_foot) != d->_foot)
 			continue;

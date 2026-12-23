@@ -21,6 +21,7 @@
 
 #include "common/config-manager.h"
 #include "common/system.h"
+#include "gui/message.h"
 #include "graphics/cursorman.h"
 #include "graphics/paletteman.h"
 #include "graphics/surface.h"
@@ -212,6 +213,12 @@ bool Screen::layoutWanted(bool &fullScreen) {
 }
 
 bool Screen::hiresWanted() {
+#ifndef USE_PNG
+	// The redrawn art is PNG: a build without PNG support can only show the original screen
+	warning("Xeen redrawn art: OFF, this build of ScummVM has no PNG support (configure with --enable-png --enable-zlib)");
+	GUIErrorMessage("This build of ScummVM has no PNG support, so the redrawn art cannot be shown. Rebuild with --enable-png and --enable-zlib.");
+	return false;
+#endif
 	if (ConfMan.hasKey("xeen_new_art"))
 		return ConfMan.getBool("xeen_new_art");
 #if defined(__arm__) || defined(__aarch64__)

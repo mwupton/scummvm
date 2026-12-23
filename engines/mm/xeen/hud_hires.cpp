@@ -134,12 +134,16 @@ void Screen::loadHiLayout() {
 		return;
 	_hiLayoutLoaded = true;
 	_hiHudOk = false;
-	if (!_art.hasPack())
+	if (!_art.hasPack()) {
+		warning("Xeen redrawn art: OFF, no art pack found (looked next to the game files for redraw/pack, pack and redraw, and in xeen_art_path)");
 		return;
+	}
 
 	Common::StringArray lines;
-	if (!_art.readLines("ui/layout.txt", lines))
+	if (!_art.readLines("ui/layout.txt", lines)) {
+		warning("Xeen redrawn art: new interface OFF, cannot read ui/layout.txt in %s", _art.rootPath().c_str());
 		return;
+	}
 	for (const Common::String &line : lines) {
 		if (line.empty() || line[0] == '#')
 			continue;
@@ -165,9 +169,27 @@ void Screen::loadHiLayout() {
 		}
 	}
 
-	_hiHudOk = _hiLayout.contains("view") && _hiLayout.contains("party0") && _hiLayout.contains("info")
-		&& _art.image("ui/hud_bg.png") && _art.image("ui/buttons.png") && _art.image("ui/wide.png")
-		&& _art.font("b13") && _art.font("r11") && _art.font("b15") && _art.font("b11");
+	_hiHudOk = true;
+	static const char *const NEEDED_KEYS[] = { "view", "party0", "info" };
+	for (const char *k : NEEDED_KEYS)
+		if (!_hiLayout.contains(k)) {
+			warning("Xeen redrawn art: new interface OFF, ui/layout.txt has no '%s' entry", k);
+			_hiHudOk = false;
+		}
+	static const char *const NEEDED_IMAGES[] = { "ui/hud_bg.png", "ui/buttons.png", "ui/wide.png" };
+	for (const char *f : NEEDED_IMAGES)
+		if (!_art.image(f)) {
+			warning("Xeen redrawn art: new interface OFF, cannot load %s", f);
+			_hiHudOk = false;
+		}
+	static const char *const NEEDED_FONTS[] = { "b13", "r11", "b15", "b11" };
+	for (const char *f : NEEDED_FONTS)
+		if (!_art.font(f)) {
+			warning("Xeen redrawn art: new interface OFF, cannot load font %s (ui/fonts.txt, ui/font_%s.png)", f, f);
+			_hiHudOk = false;
+		}
+	if (_hiHudOk)
+		warning("Xeen redrawn art: ON, pack %s", _art.rootPath().c_str());
 }
 
 Common::Rect Screen::hiRect(const char *name) const {

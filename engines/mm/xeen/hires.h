@@ -151,6 +151,8 @@ public:
 	 * number of the sprite file and monsterId the index in the monster list
 	 */
 	HiMonsterSet *monsterSet(int cc, int picture, int monsterId);
+	/** Folder of the art pack, for log lines */
+	Common::String rootPath() const { return _rootNode.getPath().toString(Common::Path::kNativeSeparator); }
 
 	/**
 	 * Returns a frame of a monster animation, loading it when first needed

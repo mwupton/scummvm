@@ -76,6 +76,7 @@ void Subtitles::loadSubtitles() {
 
 void Subtitles::reset() {
 	_lineNum = -1;
+	_cineText.clear();
 }
 
 void Subtitles::markTime() {
@@ -144,6 +145,7 @@ void Subtitles::show() {
 
 	if (!sound._subtitles || !active() || g_vm->shouldExit()) {
 		// Subtitles aren't needed
+		g_vm->_screen->cineSubtitle(Common::String());
 		reset();
 	} else {
 		Common::TextToSpeechManager *ttsMan = g_system->getTextToSpeechManager();
@@ -174,8 +176,11 @@ void Subtitles::show() {
 
 			// Form the display line
 			_displayLine = Common::String::format(SUBTITLE_LINE, text);
+			_cineText = text;
 			markTime();
 		}
+
+		g_vm->_screen->cineSubtitle(_cineText);
 
 		// Draw the box sprite
 		if (!_boxSprites)

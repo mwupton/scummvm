@@ -43,6 +43,7 @@ void WorldOfXeenCutscenes::showWorldOfXeenEnding(GooberState state, uint score) 
 		if (worldEnding2())
 				worldEnding3();
 
+	screen.cineEnd();
 	sound.stopAllAudio();
 	screen.fadeOut();
 	screen.freePages();

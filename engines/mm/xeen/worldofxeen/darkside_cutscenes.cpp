@@ -192,6 +192,7 @@ bool DarkSideCutscenes::showDarkSideIntro(bool seenIntro) {
 		}
 	}
 
+	screen.cineEnd();
 	sound.stopAllAudio();
 	screen.freePages();
 
@@ -258,6 +259,7 @@ bool DarkSideCutscenes::showDarkSideIntro1() {
 	screen.fadeOut(8);
 
 	screen.loadBackground("pyramid2.raw");
+	screen.cineShow("dk01");
 	screen.loadPage(0);
 	screen.loadPage(1);
 	screen.loadBackground("pyramid3.raw");
@@ -350,6 +352,7 @@ bool DarkSideCutscenes::showDarkSideIntro1() {
 	_subtitles.setLine(1);
 
 	screen.loadBackground("2room.raw");
+	screen.cineShow("dk02");
 	screen.loadPage(1);
 	screen.loadBackground("3room.raw");
 	screen.loadPage(0);
@@ -411,6 +414,7 @@ bool DarkSideCutscenes::showDarkSideIntro2() {
 
 	screen.loadPalette("dark.pal");
 	screen.loadBackground("ball.raw");
+	screen.cineShow("dk03");
 	screen.saveBackground();
 
 	if (!rubCrystalBall(true))
@@ -667,6 +671,7 @@ bool DarkSideCutscenes::showDarkSideIntro3() {
 
 	screen.loadPalette("fly.pal");
 	screen.loadBackground("fly.raw");
+	screen.cineShow("dk04");
 	screen.saveBackground();
 
 	_subtitles.setLine(6);
@@ -688,6 +693,7 @@ bool DarkSideCutscenes::showDarkSideIntro3() {
 	screen.fadeOut();
 	sound.setMusicPercent(75);
 	screen.loadBackground("bird.raw");
+	screen.cineShow("dk05");
 	screen.saveBackground();
 	screen.fadeIn();
 
@@ -725,6 +731,7 @@ bool DarkSideCutscenes::showDarkSideIntro3() {
 
 	sound.playFX(0);
 	screen.loadBackground("drop.raw");
+	screen.cineShow("dk06");
 	screen.saveBackground();
 
 	for (int idx = 0; idx < 39; ++idx) {
@@ -746,6 +753,7 @@ bool DarkSideCutscenes::showDarkSideIntro3() {
 		SpriteResource("end1.int"), SpriteResource("end2.int"), SpriteResource("end3.int")
 	};
 	screen.loadBackground("end.raw");
+	screen.cineShow("dk07");
 	screen.saveBackground();
 	screen.fadeIn();
 	//sound.playSong(16);

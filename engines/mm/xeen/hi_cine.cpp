@@ -1,0 +1,216 @@
+/* ScummVM - Graphic Adventure Engine
+ *
+ * ScummVM is the legal property of its developers, whose names
+ * are too numerous to list here. Please refer to the COPYRIGHT
+ * file distributed with this source distribution.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ *
+ */
+
+#include "common/system.h"
+#include "common/tokenizer.h"
+#include "mm/xeen/screen.h"
+#include "mm/xeen/xeen.h"
+
+namespace MM {
+namespace Xeen {
+
+/*
+ * Cinematic movie scenes: a redrawn picture with a slow camera move, cut-out layers and
+ * talking mouths, shown over the window while the original movie loops keep running
+ * underneath (sound, waiting, subtitles and skipping stay as they were).
+ * Scene data is in pack/movies/scenes.txt, see redraw/movies/MOVIES.md
+ */
+
+static double ease(double t) {
+	t = CLIP(t, 0.0, 1.0);
+	return t * t * (3.0 - 2.0 * t);
+}
+
+bool Screen::cineShow(const Common::String &id) {
+	cineEnd();
+	if (!_hires || !_art.hasPack())
+		return false;
+
+	if (!_cineLinesLoaded) {
+		_cineLinesLoaded = true;
+		_art.readLines("movies/scenes.txt", _cineLines);
+	}
+
+	CineScene sc;
+	sc._id = id;
+	sc._bg = _art.image("movies/" + id + ".png");
+	if (!sc._bg)
+		return false;
+
+	// A window of the whole picture, if the scene file says nothing else
+	for (int i = 0; i < 4; ++i)
+		sc._from[i] = sc._to[i] = 0;
+	sc._from[2] = sc._to[2] = sc._bg->width();
+	sc._from[3] = sc._to[3] = sc._bg->height();
+
+	for (uint i = 0; i < _cineLines.size(); ++i) {
+		Common::StringTokenizer tok(_cineLines[i], " \t");
+		Common::StringArray w;
+		while (!tok.empty())
+			w.push_back(tok.nextToken());
+		if (w.size() < 3 || w[0].hasPrefix("#") || w[1] != id)
+			continue;
+		if (w[0] == "scene") {
+			for (uint k = 2; k + 1 < w.size(); ++k) {
+				if (w[k] == "view" && k + 4 < w.size()) {
+					for (int j = 0; j < 4; ++j)
+						sc._from[j] = sc._to[j] = atof(w[k + 1 + j].c_str());
+					k += 4;
+				} else if (w[k] == "to" && k + 4 < w.size()) {
+					for (int j = 0; j < 4; ++j)
+						sc._to[j] = atof(w[k + 1 + j].c_str());
+					k += 4;
+				} else if (w[k] == "secs") {
+					sc._secs = atof(w[k + 1].c_str());
+					++k;
+				}
+			}
+		} else if (w[0] == "layer" && w.size() >= 6) {
+			CineLayer l;
+			l._name = w[2];
+			l._x = atoi(w[3].c_str());
+			l._y = atoi(w[4].c_str());
+			int frames = 1;
+			for (uint k = 5; k < w.size(); ++k) {
+				if (w[k] == "frames" && k + 1 < w.size())
+					frames = MAX(1, atoi(w[++k].c_str()));
+				else if (w[k] == "fps" && k + 1 < w.size())
+					l._fps = MAX(1, atoi(w[++k].c_str()));
+				else if (w[k] == "loop")
+					l._mode = 0;
+				else if (w[k] == "talk")
+					l._mode = 1;
+				else if (w[k] == "once")
+					l._mode = 2;
+			}
+			for (int f = 0; f < frames; ++f) {
+				const HiImage *img = _art.image(Common::String::format("movies/%s_%s_%02d.png", id.c_str(), l._name.c_str(), f));
+				if (!img && frames == 1)
+					img = _art.image("movies/" + id + "_" + l._name + ".png");
+				if (img)
+					l._imgs.push_back(img);
+			}
+			if (!l._imgs.empty())
+				sc._layers.push_back(l);
+		} else if (w[0] == "drift" && w.size() >= 5) {
+			for (uint k = 0; k < sc._layers.size(); ++k) {
+				if (sc._layers[k]._name == w[2]) {
+					sc._layers[k]._dx = atof(w[3].c_str());
+					sc._layers[k]._dy = atof(w[4].c_str());
+				}
+			}
+		} else if (w[0] == "overlay" && w.size() >= 6) {
+			// Part of the original 320x200 screen (the scroll with its text) kept on top
+			sc._overlays.push_back(Common::Rect(atoi(w[2].c_str()), atoi(w[3].c_str()),
+				atoi(w[2].c_str()) + atoi(w[4].c_str()), atoi(w[3].c_str()) + atoi(w[5].c_str())));
+		}
+	}
+
+	sc._t0 = g_system->getMillis();
+	sc._on = true;
+	_cine = sc;
+	return true;
+}
+
+void Screen::cineEnd() {
+	_cine = CineScene();
+}
+
+void Screen::renderCine() {
+	const uint32 now = g_system->getMillis();
+	const double t = (now - _cine._t0) / 1000.0;
+	const double e = _cine._secs > 0 ? ease(t / _cine._secs) : 1.0;
+
+	double v[4];
+	for (int i = 0; i < 4; ++i)
+		v[i] = _cine._from[i] + (_cine._to[i] - _cine._from[i]) * e;
+	if (v[2] < 16)
+		v[2] = 16;
+	// 16:9 window: the width of the view decides, the height is cut from the middle
+	const double vh = v[2] * HI_HEIGHT / HI_WIDTH;
+	const double vx = v[0], vy = v[1] + v[3] / 2 - vh / 2;
+	const double sc = HI_WIDTH / v[2];
+
+	_out.fillRect(Common::Rect(0, 0, HI_WIDTH, HI_HEIGHT), 0xFF000000);
+	const Common::Rect all(0, 0, HI_WIDTH, HI_HEIGHT);
+	HiDrawParams p;
+	HiRes::drawScaled(_out, *_cine._bg, (int)(-vx * sc), (int)(-vy * sc), (int)(_cine._bg->width() * sc + 0.5), p, all);
+
+	const bool voice = _vm->_sound && _vm->_sound->isSoundPlaying();
+	for (uint i = 0; i < _cine._layers.size(); ++i) {
+		const CineLayer &l = _cine._layers[i];
+		const int n = l._imgs.size();
+		int f = 0;
+		const int tick = (int)(t * l._fps);
+		if (l._mode == 1) {
+			// 0 is a closed mouth, 1 to n-1 are open ones while a voice sounds
+			f = (voice && n > 1) ? 1 + tick % (n - 1) : 0;
+		} else if (l._mode == 2) {
+			f = MIN(tick, n - 1);
+		} else {
+			f = tick % n;
+		}
+		const HiImage *img = l._imgs[f];
+		const double lx = l._x + l._dx * t, ly = l._y + l._dy * t;
+		HiRes::drawScaled(_out, *img, (int)((lx - vx) * sc), (int)((ly - vy) * sc), (int)(img->width() * sc + 0.5), p, all);
+	}
+
+	// Parts of the original screen that must stay (the unrolled scroll and its text)
+	if (!_cine._overlays.empty()) {
+		const int ox = (HI_WIDTH - 960) / 2;
+		for (uint i = 0; i < _cine._overlays.size(); ++i) {
+			const Common::Rect &r = _cine._overlays[i];
+			for (int y = r.top; y < r.bottom && y < SCREEN_HEIGHT; ++y) {
+				const byte *src = (const byte *)getBasePtr(0, y);
+				for (int x = r.left; x < r.right && x < SCREEN_WIDTH; ++x) {
+					const uint32 c = _palArgb[src[x]];
+					const Common::Rect cell(ox + x * 36 / 10, y * 36 / 10, ox + (x + 1) * 36 / 10 + 1, (y + 1) * 36 / 10 + 1);
+					_out.fillRect(cell, c);
+				}
+			}
+		}
+	}
+
+	// Subtitles in the pack font, in a dark band at the bottom
+	if (!_cine._subtitle.empty()) {
+		const HiFont *f = _art.font("b15");
+		if (f) {
+			const Common::String text = HiRes::fitText(f, _cine._subtitle, 1120);
+			HiRes::fillRect(_out, Common::Rect(0, HI_HEIGHT - 74, HI_WIDTH, HI_HEIGHT - 20), 0, 0, 0, 150);
+			HiRes::drawTextCentered(_out, f, HI_WIDTH / 2, HI_HEIGHT - 62, text, 255, 244, 214);
+		}
+	}
+
+	// Fades of the original (the palette brightness)
+	if (_cineFade < 256) {
+		for (int y = 0; y < HI_HEIGHT; ++y) {
+			uint32 *d = (uint32 *)_out.getBasePtr(0, y);
+			for (int x = 0; x < HI_WIDTH; ++x) {
+				const uint32 c = d[x];
+				d[x] = 0xFF000000 | ((((c >> 16) & 255) * _cineFade >> 8) << 16) |
+					((((c >> 8) & 255) * _cineFade >> 8) << 8) | ((c & 255) * _cineFade >> 8);
+			}
+		}
+	}
+}
+
+} // End of namespace Xeen
+} // End of namespace MM

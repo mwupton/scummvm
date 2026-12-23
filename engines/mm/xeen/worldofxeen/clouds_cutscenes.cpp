@@ -52,6 +52,7 @@ bool CloudsCutscenes::showCloudsIntro() {
 	sound.songCommand(50);
 	doScroll(true, false);
 
+	screen.cineEnd();
 	sound.stopAllAudio();
 	screen.freePages();
 	files.setGameCc(darkCc ? 1 : 0);
@@ -138,6 +139,7 @@ bool CloudsCutscenes::showCloudsIntroInner() {
 	// Clouds of Xeen title with vertically scrolling background
 	screen.loadPalette("intro.pal");
 	screen.loadBackground("blank.raw");
+	screen.cineShow("cl01");
 	screen.saveBackground();
 	stars.draw(0, 0);
 	stars.draw(0, 1, Common::Point(160, 0));
@@ -194,6 +196,7 @@ bool CloudsCutscenes::showCloudsIntroInner() {
 	screen.freePages();
 
 	// Flying creatures moving horizontally
+	screen.cineShow("cl02");
 	lake.draw(0, 0);
 	screen.saveBackground();
 
@@ -207,6 +210,7 @@ bool CloudsCutscenes::showCloudsIntroInner() {
 	}
 
 	// Zoom in on a closeup of the wizardry tower
+	screen.cineShow("cl03");
 	const int XLIST1[16] = { 0, 5, 10, 15, 20, 25, 30, 35, 40, 44, 48, 52, 56, 60, 64, 68 };
 	const int XLIST2[16] = { 160, 155, 150, 145, 140, 135, 130, 125, 120, 114, 108, 102, 96, 90, 84, 78 };
 	const int YLIST[23] = { 0, 6, 12, 17, 20, 23, 26, 29, 32, 35, 38, 41, 44, 47, 50, 51 };
@@ -242,6 +246,7 @@ bool CloudsCutscenes::showCloudsIntroInner() {
 	xeen1.clear();
 
 	// All the lines whilst the scroll is open
+	screen.cineShow("cl04");
 	SpriteResource groupo("groupo.vga"), group("group.vga"),
 		crodo("crodo.vga"), box("box.vga");
 

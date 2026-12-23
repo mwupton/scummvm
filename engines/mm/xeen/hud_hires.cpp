@@ -334,7 +334,56 @@ bool Screen::renderMenuArt() {
 	return true;
 }
 
+void Screen::deathBegin() {
+	_deathBack.copyFrom(_out);
+	_deathMode = _deathBack.w == HI_WIDTH && _deathBack.h == HI_HEIGHT;
+	for (uint i = 0; i < _artDraws.size(); ++i)
+		_artDraws[i]->_pre = true;
+}
+
+void Screen::renderDeathScene() {
+	// The scene is drawn at 4x in a 1280x800 picture and shrunk to 3.6x (full height), over the screen that was showing
+	Graphics::ManagedSurface real;
+	real.copyFrom(_deathBack);
+	Graphics::ManagedSurface tmp;
+	tmp.create(HI_WIDTH, 800, _out.format);
+	const int wx0 = (HI_WIDTH - 1152) / 2;
+	for (int y = 0; y < 800; ++y) {
+		const uint32 *src = (const uint32 *)_deathBack.getBasePtr(0, y * 9 / 10);
+		uint32 *dst = (uint32 *)tmp.getBasePtr(0, y);
+		for (int x = 0; x < HI_WIDTH; ++x)
+			dst[x] = src[wx0 + x * 9 / 10];
+	}
+	Graphics::ManagedSurface keep;
+	keep.copyFrom(_out);
+	_out.free();
+	_out.copyFrom(tmp);
+	const bool oldKeep = _artKeep;
+	_artKeep = true;
+	applyArt(*this, Common::Rect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT), 0, 0, 4);
+	_artKeep = oldKeep;
+	for (int y = 0; y < HI_HEIGHT; ++y) {
+		const int sy = y * 10 / 9, sy1 = MIN(sy + 1, 799);
+		const uint32 *r0 = (const uint32 *)_out.getBasePtr(0, sy), *r1 = (const uint32 *)_out.getBasePtr(0, sy1);
+		uint32 *dst = (uint32 *)real.getBasePtr(wx0, y);
+		for (int x = 0; x < 1152; ++x) {
+			const int sx = x * 10 / 9, sx1 = MIN(sx + 1, HI_WIDTH - 1);
+			const uint32 p[4] = { r0[sx], r0[sx1], r1[sx], r1[sx1] };
+			uint32 c = 0xFF000000;
+			for (int sh = 0; sh <= 16; sh += 8)
+				c |= (((p[0] >> sh & 0xFF) + (p[1] >> sh & 0xFF) + (p[2] >> sh & 0xFF) + (p[3] >> sh & 0xFF)) / 4) << sh;
+			dst[x] = c;
+		}
+	}
+	_out.free();
+	_out.copyFrom(real);
+}
+
 void Screen::renderClassic3x() {
+	if (_deathMode) {
+		renderDeathScene();
+		return;
+	}
 	if (renderMenuArt())
 		return;
 	_out.fillRect(Common::Rect(0, 0, HI_WIDTH, HI_HEIGHT), 0xFF000000);

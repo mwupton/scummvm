@@ -597,6 +597,10 @@ void Screen::applyArt(const Graphics::ManagedSurface &base, const Common::Rect &
 		HiArtDraw *d = _artDraws[i];
 		if (d->_foot.findIntersectingRect(game).isEmpty())
 			continue;
+		if (_deathMode && d->_pre) {
+			valid[i] = 0;
+			continue;
+		}
 		const int fw = d->_foot.width();
 		uint bad = 0;
 		for (uint k = 0; k < d->_core.size(); ++k) {

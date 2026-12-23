@@ -35,6 +35,7 @@ WorldOfXeenEngine::WorldOfXeenEngine(OSystem *syst, const MightAndMagicGameDescr
 }
 
 void WorldOfXeenEngine::death() {
+	_screen->deathBegin();
 	ClassicDisplay classic(_screen);
 	Window &w = (*_windows)[0];
 	_sound->stopAllAudio();
@@ -62,6 +63,8 @@ void WorldOfXeenEngine::death() {
 	for (int idx = 2; idx < 36; idx += 2) {
 		_events->updateGameCounter();
 		_screen->blitFrom(savedBg);
+		// Load the laughing pictures while the fire burns, so the laugh does not stall
+		_screen->artPreload("death1.vga", (idx / 2 - 1) * 2, 2);
 
 		fireSprites[idx / 10].draw(0, idx % 10, Common::Point(0, 0));
 		fireSprites[idx / 10].draw(0, (idx % 10) + 1, Common::Point(160, 0));
@@ -117,6 +120,7 @@ void WorldOfXeenEngine::death() {
 
 	_screen->blitFrom(savedBg);
 	w.update();
+	_screen->deathEnd();
 }
 
 void WorldOfXeenEngine::dream() {

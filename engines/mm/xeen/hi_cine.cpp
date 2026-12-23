@@ -22,6 +22,7 @@
 #include "common/system.h"
 #include "common/tokenizer.h"
 #include "graphics/cursorman.h"
+#include "graphics/managed_surface.h"
 #include "mm/xeen/screen.h"
 #include "mm/xeen/xeen.h"
 
@@ -142,6 +143,12 @@ bool Screen::cineShow(const Common::String &id) {
 		} else if (w[0] == "mirror" && w.size() >= 6) {
 			for (int j = 0; j < 4; ++j)
 				sc._mir[j] = atof(w[2 + j].c_str());
+			// optional: oval cx cy rx ry (the monster is clipped to it)
+			if (w.size() >= 11 && w[6] == "oval") {
+				for (int j = 0; j < 4; ++j)
+					sc._ov[j] = atof(w[7 + j].c_str());
+				sc._oval = sc._ov[2] > 0 && sc._ov[3] > 0;
+			}
 		} else if (w[0] == "overlay" && w.size() >= 6) {
 			// Part of the original 320x200 screen (the scroll with its text) kept on top
 			sc._overlays.push_back(Common::Rect(atoi(w[2].c_str()), atoi(w[3].c_str()),
@@ -214,6 +221,8 @@ void Screen::renderCine() {
 	const bool voice = _vm->_sound && _vm->_sound->isSoundPlaying();
 	for (uint i = 0; i < _cine._layers.size(); ++i) {
 		const CineLayer &l = _cine._layers[i];
+		if (l._name == "front")
+			continue;		// drawn after the monster
 		const int n = l._imgs.size();
 		int f = 0;
 		const int tick = (int)(t * l._fps);
@@ -235,7 +244,41 @@ void Screen::renderCine() {
 		const double k = _cine._mir[3] / m->height();
 		const double ww = m->width() * k;
 		const double mx = _cine._mir[0] + _cine._mir[2] / 2 - ww / 2 + _cine._monDx, my = _cine._mir[1] + _cine._monDy;
+		Graphics::ManagedSurface saved;
+		if (_cine._oval) {
+			saved.create(HI_WIDTH, HI_HEIGHT, _out.format);
+			saved.blitFrom(_out);
+		}
 		HiRes::drawScaled(_out, *m, (int)((mx - vx) * sc), (int)((my - vy) * sc), (int)(ww * sc + 0.5), p, all);
+		if (_cine._oval) {
+			// Put back everything outside the oval
+			for (int y = 0; y < HI_HEIGHT; ++y) {
+				const double py = (y / sc + vy - _cine._ov[1]) / _cine._ov[3];
+				int x0 = 0, x1 = -1;
+				if (fabs(py) < 1.0) {
+					const double hw = _cine._ov[2] * sqrt(1.0 - py * py);
+					x0 = CLIP((int)((_cine._ov[0] - hw - vx) * sc), 0, HI_WIDTH);
+					x1 = CLIP((int)((_cine._ov[0] + hw - vx) * sc), 0, HI_WIDTH);
+				}
+				uint32 *d = (uint32 *)_out.getBasePtr(0, y);
+				const uint32 *o = (const uint32 *)saved.getBasePtr(0, y);
+				for (int x = 0; x < HI_WIDTH; ++x) {
+					if (x < x0 || x >= x1)
+						d[x] = o[x];
+				}
+			}
+		}
+	}
+
+	// Layers that must lie over the monster (the figures in front of the mirror)
+	for (uint i = 0; i < _cine._layers.size(); ++i) {
+		const CineLayer &l = _cine._layers[i];
+		if (l._name != "front")
+			continue;
+		const int n = l._imgs.size();
+		const int f = l._mode == 2 ? MIN((int)(t * l._fps), n - 1) : (int)(t * l._fps) % n;
+		const HiImage *img = l._imgs[f];
+		HiRes::drawScaled(_out, *img, (int)((l._x - vx) * sc), (int)((l._y - vy) * sc), (int)(img->width() * sc + 0.5), p, all);
 	}
 
 	// Parts of the original screen that must stay (the unrolled scroll and its text)

@@ -287,6 +287,16 @@ void Screen::updateHires() {
 		if (_layoutActive)
 			_hudLastUpdate = 0;
 		_layoutActive = false;
+		if (_menuSeen && _classicDepth == 0 && _vm->_mode != MODE_STARTUP && _vm->_gameMode != GMODE_MENU
+				&& _vm->_gameMode != GMODE_STARTUP) {
+			// The game has just started: the original stone frame must not show
+			// before the new interface is ready
+			_out.fillRect(Common::Rect(0, 0, HI_WIDTH, HI_HEIGHT), 0xFF000000);
+			g_system->copyRectToScreen(_out.getPixels(), _out.pitch, 0, 0, HI_WIDTH, HI_HEIGHT);
+			updateScreen();
+			_dirtyRects.clear();
+			return;
+		}
 		renderClassic3x();
 		break;
 	case HM_LEGACY:

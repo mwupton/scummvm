@@ -21,6 +21,7 @@
 
 #include "common/system.h"
 #include "common/tokenizer.h"
+#include "graphics/cursorman.h"
 #include "mm/xeen/screen.h"
 #include "mm/xeen/xeen.h"
 
@@ -38,6 +39,8 @@ static double ease(double t) {
 	t = CLIP(t, 0.0, 1.0);
 	return t * t * (3.0 - 2.0 * t);
 }
+
+static bool g_cineMouseHidden = false;
 
 bool Screen::cineShow(const Common::String &id) {
 	cineEnd();
@@ -153,6 +156,11 @@ bool Screen::cineShow(const Common::String &id) {
 	}
 	sc._t0 = g_system->getMillis();
 	sc._on = true;
+	// No mouse pointer over a movie scene
+	if (!g_cineMouseHidden && CursorMan.isVisible()) {
+		CursorMan.showMouse(false);
+		g_cineMouseHidden = true;
+	}
 	_cine = sc;
 	return true;
 }
@@ -176,6 +184,10 @@ bool Screen::cineMonster(int picture, int monsterId, int kind, int frame, int dx
 }
 
 void Screen::cineEnd() {
+	if (g_cineMouseHidden) {
+		g_cineMouseHidden = false;
+		CursorMan.showMouse(true);
+	}
 	_cine = CineScene();
 }
 

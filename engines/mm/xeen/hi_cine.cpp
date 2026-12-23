@@ -117,6 +117,9 @@ bool Screen::cineShow(const Common::String &id) {
 					sc._layers[k]._dy = atof(w[4].c_str());
 				}
 			}
+		} else if (w[0] == "mirror" && w.size() >= 6) {
+			for (int j = 0; j < 4; ++j)
+				sc._mir[j] = atof(w[2 + j].c_str());
 		} else if (w[0] == "overlay" && w.size() >= 6) {
 			// Part of the original 320x200 screen (the scroll with its text) kept on top
 			sc._overlays.push_back(Common::Rect(atoi(w[2].c_str()), atoi(w[3].c_str()),
@@ -124,10 +127,33 @@ bool Screen::cineShow(const Common::String &id) {
 		}
 	}
 
+	if (sc._mir[2] <= 0) {
+		// no mirror line: the middle of the picture
+		sc._mir[0] = sc._bg->width() * 0.35; sc._mir[1] = sc._bg->height() * 0.1;
+		sc._mir[2] = sc._bg->width() * 0.3; sc._mir[3] = sc._bg->height() * 0.6;
+	}
 	sc._t0 = g_system->getMillis();
 	sc._on = true;
 	_cine = sc;
 	return true;
+}
+
+bool Screen::cineMonster(int picture, int monsterId, int kind, int frame, int dx, int dy) {
+	if (!_cine._on || !_hires || !_art.hasPack())
+		return false;
+	HiMonsterSet *set = _art.monsterSet(_vm->_files->_ccNum ? 1 : 0, picture, monsterId);
+	if (!set)
+		return false;
+	int k = kind ? HiMonsterSet::ATTACK : HiMonsterSet::IDLE, f = frame;
+	if (kind) {
+		// the original has three attack frames: spread them over the redrawn ones
+		const int n = MAX(1, set->_count[HiMonsterSet::ATTACK]);
+		f = CLIP(frame * (n - 1) / 2, 0, n - 1);
+	}
+	_cine._monImg = _art.monsterFrame(set, k, f);
+	_cine._monDx = dx * 4;
+	_cine._monDy = dy * 4;
+	return _cine._monImg != nullptr;
 }
 
 void Screen::cineEnd() {
@@ -171,6 +197,14 @@ void Screen::renderCine() {
 		const HiImage *img = l._imgs[f];
 		const double lx = l._x + l._dx * t, ly = l._y + l._dy * t;
 		HiRes::drawScaled(_out, *img, (int)((lx - vx) * sc), (int)((ly - vy) * sc), (int)(img->width() * sc + 0.5), p, all);
+	}
+
+	if (_cine._monImg) {
+		const HiImage *m = _cine._monImg;
+		const double k = _cine._mir[3] / m->height();
+		const double ww = m->width() * k;
+		const double mx = _cine._mir[0] + _cine._mir[2] / 2 - ww / 2 + _cine._monDx, my = _cine._mir[1] + _cine._monDy;
+		HiRes::drawScaled(_out, *m, (int)((mx - vx) * sc), (int)((my - vy) * sc), (int)(ww * sc + 0.5), p, all);
 	}
 
 	// Parts of the original screen that must stay (the unrolled scroll and its text)

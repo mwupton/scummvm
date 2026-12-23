@@ -426,6 +426,7 @@ bool CloudsCutscenes::showCloudsEnding1() {
 	prec.load("prec.end");
 	screen.loadBackground("blank.raw");
 	screen.loadPalette("mm4e.pal");
+	screen.cineShow("ce01");
 
 	loadScreen(Common::Path(Common::String::format("prec00%02u.frm", 1)));
 	prec.draw(0, 0);
@@ -476,6 +477,7 @@ bool CloudsCutscenes::showCloudsEnding1() {
 		darkLord[idx - 1].load(Common::Path(Common::String::format("darklrd%d.end", idx)));
 
 	// Castle close-up
+	screen.cineShow("ce02");
 	int cloudsCtr = 1;
 	for (int idx = 1; idx < 16; ++idx) {
 		LOAD_VORTEX;
@@ -526,6 +528,7 @@ bool CloudsCutscenes::showCloudsEnding1() {
 	}
 
 	// Fade in of Alamar
+	screen.cineShow("ce03");
 	for (int idx = 0; idx < 16; ++idx) {
 		LOAD_VORTEX;
 
@@ -646,6 +649,7 @@ bool CloudsCutscenes::showCloudsEnding1() {
 	sound.stopSound();
 	sound.playSong("endgame.m");
 	screen.fadeOut();
+	screen.cineEnd();
 	return true;
 }
 
@@ -659,11 +663,13 @@ bool CloudsCutscenes::showCloudsEnding2() {
 	// Later at Castle Burlock
 	screen.loadPalette("endgame.pal");
 	screen.loadBackground("later.raw");
+	screen.cineShow("ce04");
 	screen.fadeIn();
 	WAIT(100);
 	screen.fadeOut();
 
 	// Horizontal pan to the right within throne room
+	screen.cineShow("ce05");
 	screen.loadBackground("throne1.raw");
 	screen.loadPage(0);
 	screen.loadBackground("throne2.raw");
@@ -700,6 +706,7 @@ bool CloudsCutscenes::showCloudsEnding2() {
 	savedBg.blitFrom(screen);
 
 	// Close up of King Roland
+	screen.cineShow("ce06");
 	const int XLIST1[13] = { 0, -5, -10, -15, -20, -25, -30, -33, -27, -22, -17 };
 	const int XLIST2[13] = { 160, 145, 130, 115, 100, 85, 70, 57, 53, 48, 42, 39, 34 };
 	const int YLIST[13] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 4 };
@@ -735,6 +742,7 @@ bool CloudsCutscenes::showCloudsEnding2() {
 	}
 
 	screen.fadeOut();
+	screen.cineEnd();
 	return true;
 }
 
@@ -760,6 +768,7 @@ bool CloudsCutscenes::showCloudsEnding3() {
 	// Show the mirror room
 	screen.loadPalette("mirror.pal");
 	screen.loadBackground("miror-s.raw");
+	screen.cineShow("ce07");
 	screen.loadPage(0);
 	screen.loadPage(1);
 
@@ -789,6 +798,7 @@ bool CloudsCutscenes::showCloudsEnding3() {
 	}
 
 	// Roland and Crodo moving in to look at mirror
+	screen.cineShow("ce08");
 	const int DELTA = 2;
 	for (int idx = 0, xc1 = -115, yp = SCREEN_HEIGHT, xc2 = 335;
 	idx < 115; idx += DELTA, xc1 += DELTA, yp -= DELTA, xc2 -= DELTA) {
@@ -823,6 +833,7 @@ bool CloudsCutscenes::showCloudsEnding3() {
 			}
 
 			_mirrBack.draw(0, 0);
+			screen.cineMonster(mon._imageNumber, MONSTER_INDEXES[monsterCtr], 0, frameCtr, monPos.x - 31, monPos.y - 10);
 			monSprites.draw(0, frameCtr, monPos);
 			_mirror.draw(0, 0);
 			kingCord.draw(0, 0, Common::Point(0, 85), SPRFLAG_800);
@@ -843,6 +854,7 @@ bool CloudsCutscenes::showCloudsEnding3() {
 			}
 
 			_mirrBack.draw(0, 0);
+			screen.cineMonster(mon._imageNumber, MONSTER_INDEXES[monsterCtr], 1, frameCtr, monPos.x - 31, monPos.y - 10);
 			attackSprites.draw(0, frameCtr, monPos);
 			_mirror.draw(0, 0);
 			kingCord.draw(0, 0, Common::Point(0, 85), SPRFLAG_800);
@@ -860,6 +872,7 @@ bool CloudsCutscenes::showCloudsEnding3() {
 			}
 
 			_mirrBack.draw(0, 0);
+			screen.cineMonster(mon._imageNumber, MONSTER_INDEXES[monsterCtr], 1, 2, monPos.x - 31, monPos.y - 10);
 			attackSprites.draw(0, 2, monPos);
 			_mirror.draw(0, 0);
 			kingCord.draw(0, 0, Common::Point(0, 85), SPRFLAG_800);
@@ -881,6 +894,7 @@ bool CloudsCutscenes::showCloudsEnding3() {
 			}
 
 			_mirrBack.draw(0, 0);
+			screen.cineMonster(mon._imageNumber, MONSTER_INDEXES[monsterCtr], 1, 2, monPos.x - 31, monPos.y - 10);
 			attackSprites.draw(0, 2, monPos);
 			_mirror.draw(0, 0);
 			kingCord.draw(0, 0, Common::Point(0, 85), SPRFLAG_800);
@@ -889,6 +903,7 @@ bool CloudsCutscenes::showCloudsEnding3() {
 		}
 	}
 
+	screen.cineEnd();
 	doScroll(true, false);
 	return true;
 }

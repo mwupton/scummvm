@@ -94,6 +94,7 @@ bool WorldOfXeenCutscenes::worldEnding1() {
 
 	// And so the call went out to the people through the lands of Xeen that the
 	// prophecy was nearing completion.
+	screen.cineShow("we01");
 	sound.playSong("nwblksmt.m");
 	screen.blitFrom(savedBg);
 	setSubtitle(Res.WORLD_END_TEXT[1]);
@@ -116,6 +117,7 @@ bool WorldOfXeenCutscenes::worldEnding1() {
 	}
 
 	// Dragon landing on tower
+	screen.cineShow("we02");
 	for (int idx = 0; idx < 40; ++idx) {
 		screen.horizMerge();
 		tower1.draw(0, 0, Common::Point(0, 0), SPRFLAG_800);
@@ -162,6 +164,7 @@ bool WorldOfXeenCutscenes::worldEnding1() {
 	screen.freePages();
 	screen.fadeOut();
 	screen.loadBackground("foura.raw");
+	screen.cineShow("we03");
 	savedBg.blitFrom(screen);
 
 	// Crowd sitting down in chamber
@@ -178,6 +181,7 @@ bool WorldOfXeenCutscenes::worldEnding1() {
 	// The Dragon Pharoah presided over the ceremony
 	screen.fadeOut();
 	screen.loadBackground("eg140001.raw");
+	screen.cineShow("we04");
 	savedBg.blitFrom(screen);
 	w0.update();
 	setSubtitle(Res.WORLD_END_TEXT[3]);
@@ -196,6 +200,7 @@ bool WorldOfXeenCutscenes::worldEnding1() {
 
 	// Queen Kalindra presented the Cube of Power
 	screen.loadBackground("eg100001.raw");
+	screen.cineShow("we05");
 	screen.loadPage(0);
 	savedBg.blitFrom(screen);
 
@@ -254,6 +259,7 @@ bool WorldOfXeenCutscenes::worldEnding1() {
 	screen.fadeOut();
 
 	screen.loadBackground("eg140001.raw");
+	screen.cineShow("we04");
 	savedBg.blitFrom(screen);
 	w0.update();
 	screen.fadeIn();
@@ -269,6 +275,7 @@ bool WorldOfXeenCutscenes::worldEnding1() {
 	}
 
 	// Prince Roland presented the Xeen Sceptre
+	screen.cineShow("we06");
 	screen.horizMerge(0);
 	savedBg.blitFrom(screen);
 
@@ -301,6 +308,7 @@ bool WorldOfXeenCutscenes::worldEnding1() {
 	screen.fadeOut();
 
 	screen.loadBackground("eg140001.raw");
+	screen.cineShow("we04");
 	savedBg.blitFrom(screen);
 	w0.update();
 	screen.fadeIn();
@@ -318,6 +326,7 @@ bool WorldOfXeenCutscenes::worldEnding1() {
 	// Together, they placed the Cube of Power...
 	SpriteResource::setClippedBottom(118);
 	screen.loadBackground("tablmain.raw");
+	screen.cineShow("we07");
 	savedBg.blitFrom(screen);
 	screen.loadPage(1);
 	sc20[0].draw(0, 0, Common::Point(26, 55));
@@ -417,6 +426,7 @@ bool WorldOfXeenCutscenes::worldEnding1() {
 	WAIT(30);
 
 	// And the Scepotre, onto the Altar of Joining
+	screen.cineShow("we08");
 	screen.horizMerge(SCREEN_WIDTH);
 	savedBg.blitFrom(screen);
 	screen.freePages();
@@ -457,6 +467,7 @@ bool WorldOfXeenCutscenes::worldEnding2() {
 	SpriteResource sc24("sc24.eg2");
 
 	screen.loadBackground("eg23prt2.raw");
+	screen.cineShow("we09");
 	savedBg.blitFrom(screen);
 	sc23[0].draw(0, 0);
 	w0.update();
@@ -473,6 +484,7 @@ bool WorldOfXeenCutscenes::worldEnding2() {
 
 	// Far out view of light emerging from tower
 	screen.loadBackground("skymain.raw");
+	screen.cineShow("we10");
 	savedBg.blitFrom(screen);
 	sc24.draw(0, 0, Common::Point(103, 6));
 
@@ -503,6 +515,7 @@ bool WorldOfXeenCutscenes::worldEnding2() {
 	};
 
 	screen.loadBackground("eg250001.raw");
+	screen.cineShow("we11");
 	screen.loadPalette("eg250001.pal");
 	w0.update();
 	screen.fadeIn();
@@ -522,6 +535,7 @@ bool WorldOfXeenCutscenes::worldEnding2() {
 
 	// Closeup view of the four collectors receiving the power beams
 	screen.loadBackground("blank.raw");
+	screen.cineShow("we12");
 	screen.loadPalette("skymain.pal");
 	sc261[0].draw(0, 0, Common::Point(7, 4));
 	sc262.draw(0, 0, Common::Point(86, 4));
@@ -571,6 +585,7 @@ bool WorldOfXeenCutscenes::worldEnding2() {
 	// Four beams arc across bottom of Xeen
 	SpriteResource sc27("sc27.eg2");
 	screen.loadBackground("eg270001.raw");
+	screen.cineShow("we13");
 	screen.loadPalette("eg250001.pal");
 	screen.fadeIn();
 
@@ -611,6 +626,7 @@ bool WorldOfXeenCutscenes::worldEnding3() {
 
 	// Transformation of Xeen into a globe
 	screen.loadBackground("eg280001.raw");
+	screen.cineShow("we14");
 	screen.loadPalette("eg250001.pal");
 	savedBg.blitFrom(screen);
 	w0.update();
@@ -628,6 +644,7 @@ bool WorldOfXeenCutscenes::worldEnding3() {
 	sound.stopSound();
 
 	// White screen with explosion sound
+	screen.cineShow("we15");
 	screen.loadPalette("white.pal");
 	screen.fadeIn();
 	sound.playSound("explosio.voc");

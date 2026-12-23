@@ -324,6 +324,7 @@ private:
 	Common::Array<HiArtDraw *> _artDraws;
 	HiArtDraw *_artCur;
 	Common::HashMap<Common::String, Common::HashMap<int, Common::Point> > _artOffsets;
+	Common::HashMap<Common::String, Common::String> _artRedir;
 	bool artBegin(const Shared::Xeen::SpriteResource *res, const Shared::Xeen::XSurface &dest, int frame,
 		const Common::Point &pos, const Common::Rect &bounds, uint flags, int scale);
 	void artEnd();
@@ -429,8 +430,11 @@ private:
 		Common::Array<CineLayer> _layers;
 		Common::Array<Common::Rect> _overlays;	// rectangles (game pixels) of the original screen kept on top
 		Common::String _subtitle;
-		CineScene() : _on(false), _bg(nullptr), _secs(0), _t0(0) {
-			for (int i = 0; i < 4; ++i) _from[i] = _to[i] = 0;
+		const HiImage *_monImg;			// a redrawn game monster shown in the mirror (ce08)
+		double _mir[4];					// where: x, y, w, h in picture pixels
+		double _monDx, _monDy;
+		CineScene() : _on(false), _bg(nullptr), _secs(0), _t0(0), _monImg(nullptr), _monDx(0), _monDy(0) {
+			for (int i = 0; i < 4; ++i) { _from[i] = _to[i] = 0; _mir[i] = 0; }
 		}
 	} _cine;
 	Common::StringArray _cineLines;
@@ -445,6 +449,11 @@ public:
 	 */
 	bool cineShow(const Common::String &id);
 	void cineEnd();
+	/**
+	 * Shows a frame of a redrawn game monster inside the active scene's mirror rectangle
+	 * (a "mirror id x y w h" line in scenes.txt). kind 0 idle, 1 attack. dx, dy move it, in game pixels
+	 */
+	bool cineMonster(int picture, int monsterId, int kind, int frame, int dx, int dy);
 	bool cineActive() const { return _cine._on; }
 	/**
 	 * The subtitle text to draw over the scene ("" for none)

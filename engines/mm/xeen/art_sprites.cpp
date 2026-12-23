@@ -46,10 +46,20 @@ const HiImage *Screen::artFrame(const Common::String &name, int frame, Common::P
 		Common::String dir = Common::String::format("sprites/%c/%s", cc, name.c_str());
 
 		Common::StringArray lines;
-		if (_art.readLines(dir + "/same_as.txt", lines)) {
-			dir = lines[0];
-			while (!dir.empty() && (dir.lastChar() == '\r' || dir.lastChar() == ' '))
-				dir.deleteLastChar();
+		if (_artRedir.contains(dir)) {
+			dir = _artRedir[dir];
+		} else {
+			// A folder with its own offsets.txt uses its own pictures, even if an old same_as.txt is left in it
+			const Common::String own = dir;
+			Common::String target = dir;
+			Common::StringArray tmp;
+			if (_art.readLines(dir + "/same_as.txt", lines) && !lines.empty() && !_art.readLines(dir + "/offsets.txt", tmp)) {
+				target = lines[0];
+				while (!target.empty() && (target.lastChar() == '\r' || target.lastChar() == ' '))
+					target.deleteLastChar();
+			}
+			_artRedir[own] = target;
+			dir = target;
 		}
 
 		if (!_artOffsets.contains(dir)) {

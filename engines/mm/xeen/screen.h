@@ -129,10 +129,11 @@ struct HiArtDraw {
 	bool _btn;					// drawn as a dialog button
 	bool _night;				// darkened: outdoor picture at night
 	bool _dim;					// natural surface under a cave or dungeon roof: darker and cooler
+	bool _pre;					// drawn before the party-death scene began: not part of it
 	bool _full;					// opaque picture that covers the whole footprint and hides older draws
 	bool _wide;					// footprint is a search area, shrunk when drawing ends
 	Common::Rect _artFoot;		// footprint of the picture itself
-	HiArtDraw() : _btn(false), _full(false), _night(false), _dim(false), _wide(false), _img(nullptr), _ix(0), _iy(0), _flip(false), _fac16(16), _res(4) {}
+	HiArtDraw() : _btn(false), _pre(false), _full(false), _night(false), _dim(false), _wide(false), _img(nullptr), _ix(0), _iy(0), _flip(false), _fac16(16), _res(4) {}
 };
 
 void drawNineSlice(Graphics::ManagedSurface &dst, const HiImage &img, const Common::Rect &r, int m, int shadowAlpha, const Common::Rect *clip);
@@ -332,6 +333,17 @@ private:
 	 */
 	bool drawFaceArt(const Character &c, int left, int top, int size);
 	const HiImage *artFrame(const Common::String &name, int frame, Common::Point &off);
+public:
+	/** The party-death scene keeps the last new-style screen behind the fire and draws at movie size */
+	void deathBegin();
+	void deathEnd() { _deathMode = false; _deathBack.free(); }
+	/** Loads frames of a sprite's replacement art ahead of time, so that an animation does not stall */
+	void artPreload(const Common::String &name, int first, int count) {
+		Common::Point off;
+		for (int i = first; i < first + count; ++i)
+			artFrame(name, i, off);
+	}
+private:
 	void clearArt();
 	Common::Array<HiTextRun *> _textRuns;
 	bool _txtCur = false;
@@ -359,6 +371,9 @@ private:
 	void buildComp();
 	void updateHires();
 	void renderClassic3x();
+	void renderDeathScene();
+	bool _deathMode = false;
+	Graphics::ManagedSurface _deathBack;
 	void renderLegacy();
 	void renderHud();
 	void hudView(const Common::Rect &view);

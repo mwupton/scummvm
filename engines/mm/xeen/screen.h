@@ -624,6 +624,7 @@ public:
 	 * While the automap is open, the layout shows it enlarged
 	 */
 	void setMapActive(bool active) { _hudMapActive = active; }
+	bool isMapActive() const { return _hudMapActive; }
 	void popClassic() { if (_classicDepth > 0) --_classicDepth; }
 
 	/**

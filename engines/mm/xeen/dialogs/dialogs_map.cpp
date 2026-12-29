@@ -84,6 +84,8 @@ void MapDialog::execute() {
 #endif
 	bool ttsVoiceText = true;
 
+	// Ignore the keypress that opened the map (the web build can deliver it twice)
+	events.clearEvents();
 	events.updateGameCounter();
 	do {
 		if (drawFlag)

@@ -81,6 +81,8 @@ private:
 	bool isModifierKey(const Common::KeyCode &keycode) const;
 public:
 	Common::Point _mousePos;
+	/** Hints for the web page's touch buttons, set by the code that is waiting for the player. Time (ms) until which they stay valid */
+	uint32 _webYesNo = 0, _webWaitKey = 0;
 public:
 	EventsManager(XeenEngine *vm);
 	~EventsManager();

@@ -20,6 +20,7 @@
  */
 
 #include "common/scummsys.h"
+#include "common/system.h"
 #include "mm/xeen/dialogs/dialogs.h"
 #include "mm/xeen/events.h"
 #include "mm/xeen/resources.h"
@@ -68,6 +69,17 @@ bool ButtonContainer::checkEvents(XeenEngine *vm) {
 	Windows &windows = *_vm->_windows;
 	PendingEvent event;
 	_buttonValue = 0;
+
+	{
+		// Let the web page know that a yes/no question is waiting
+		bool hasYes = false, hasNo = false;
+		for (uint i = 0; i < _buttons.size(); ++i) {
+			hasYes |= _buttons[i]._value == Common::KEYCODE_y;
+			hasNo |= _buttons[i]._value == Common::KEYCODE_n;
+		}
+		if (hasYes && hasNo)
+			events._webYesNo = g_system->getMillis() + 400;
+	}
 
 #ifdef USE_TTS
 	bool buttonKeyboardPressed = false;

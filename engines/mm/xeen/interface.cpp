@@ -739,6 +739,14 @@ void Interface::perform() {
 		}
 		break;
 
+	case Common::KEYCODE_F9:
+		// Continue from the autosave (the phone page's Continue button)
+		if (g_system->getSavefileManager()->exists(_vm->getSaveStateName(_vm->getAutosaveSlot()))) {
+			_vm->loadGameState(_vm->getAutosaveSlot());
+			_buttonValue = 0;
+		}
+		break;
+
 	case Common::KEYCODE_i:
 		// Show Info dialog
 		combat._moveMonsters = false;

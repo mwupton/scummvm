@@ -109,10 +109,24 @@ void EventsManager::pollEvents() {
 #ifdef EMSCRIPTEN
 	// Tell the web page when a fight starts or ends so it can show the matching touch buttons
 	static int lastMode = -1;
-	int inCombat = (_vm->_mode == MODE_COMBAT) ? 1 : 0;
-	if (inCombat != lastMode) {
-		lastMode = inCombat;
-		EM_ASM({ if (window.parent && window.parent.xeenMode) window.parent.xeenMode($0); }, inCombat);
+	// Mode for the web page's touch buttons: 0 explore, 1 fight, 2 map, 3 yes/no, 4 press to continue
+	int webMode = (_vm->_mode == MODE_COMBAT) ? 1 : 0;
+	if (_vm->_screen && _vm->_screen->isMapActive())
+		webMode = 2;
+	else if (g_system->getMillis() < _webYesNo)
+		webMode = 3;
+	else if (g_system->getMillis() < _webWaitKey)
+		webMode = 4;
+	if (webMode != lastMode) {
+		lastMode = webMode;
+		EM_ASM({ if (window.parent && window.parent.xeenMode) window.parent.xeenMode($0); }, webMode);
+	}
+	// The page asks for a silent autosave when the phone is about to sleep, or on a timer
+	if (EM_ASM_INT({ var w = window.parent; if (w && w.xeenAutosave) { w.xeenAutosave = 0; return 1; } return 0; })) {
+		if (_vm->_mode == MODE_INTERACTIVE && _vm->canSaveAutosaveCurrently() && !_vm->_screen->isMapActive()) {
+			_vm->saveGameState(_vm->getAutosaveSlot(), "Autosave", true);
+			EM_ASM({ if (window.parent && window.parent.xeenSaved) window.parent.xeenSaved(); });
+		}
 	}
 #endif
 	uint32 timer = g_system->getMillis();
@@ -257,8 +271,10 @@ void EventsManager::waitForPressAnimated() {
 		updateGameCounter();
 		_vm->_interface->draw3d(true);
 
-		while (!_vm->shouldExit() && timeElapsed() == 0)
+		while (!_vm->shouldExit() && timeElapsed() == 0) {
+			_webWaitKey = g_system->getMillis() + 400;
 			pollEventsAndWait();
+		}
 	} while (!_vm->shouldExit() && !isKeyMousePressed());
 
 	clearEvents();
@@ -268,6 +284,7 @@ void EventsManager::waitForPress() {
 	clearEvents();
 
 	do {
+		_webWaitKey = g_system->getMillis() + 400;
 		pollEventsAndWait();
 	} while (!_vm->shouldExit() && !isKeyMousePressed());
 

@@ -19,6 +19,7 @@
   #padBox .btn{font-size:24px}
   #actBox .btn{font-size:14px}
   body.swap #padBox{left:auto;right:calc(8px + env(safe-area-inset-right))}
+  body.swap #tgtBox{right:auto!important;left:calc(8px + env(safe-area-inset-left))}
   body.swap #actBox{right:auto;left:calc(8px + env(safe-area-inset-left))}
   #top{position:fixed;top:calc(6px + env(safe-area-inset-top));right:calc(8px + env(safe-area-inset-right));display:flex;gap:6px;z-index:6}
   #top .btn{width:40px;height:34px;font-size:16px;border-radius:10px}
@@ -27,7 +28,21 @@
   #more .btn{height:38px;font-size:13px}
   body.hide .cluster{display:none}
   .explore{display:flex}.fight{display:none}
-  body.fighting .explore{display:none}body.fighting .fight{display:flex}
+  body.fighting .explore{display:none}body.fighting .fight{display:flex}body.fighting #tgtBox{display:grid}
+  .fight .t{font-size:18px}
+  #ynBox{position:fixed;left:50%;bottom:calc(14px + env(safe-area-inset-bottom));transform:translateX(-50%);display:none;gap:18px;z-index:8}
+  #ynBox .btn{width:130px;height:64px;font-size:22px}
+  body.yn #ynBox{display:flex}
+  body.yn .cluster, body.wait .cluster{opacity:.35}
+  #hint{position:fixed;left:50%;top:calc(8px + env(safe-area-inset-top));transform:translateX(-50%);display:none;z-index:7;padding:6px 14px;border-radius:16px;background:rgba(20,24,36,.75);color:#f0d98a;font-size:14px;border:1px solid rgba(240,217,138,.5);pointer-events:none}
+  body.wait #hint{display:block}
+  body.map .cluster,body.map #top,body.map #more,body.map #ynBox{display:none}
+  #mapLayer{position:fixed;inset:0;z-index:9;display:none;touch-action:none}
+  body.map #mapLayer{display:block}
+  #mapClose{position:fixed;top:calc(8px + env(safe-area-inset-top));right:calc(10px + env(safe-area-inset-right));z-index:10;display:none;width:56px;height:40px}
+  body.map #mapClose{display:flex}
+  #frameBox{transform-origin:0 0}
+  #toast{position:fixed;left:50%;bottom:calc(76px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:11;padding:6px 14px;border-radius:14px;background:rgba(20,24,36,.85);color:#f0d98a;font-size:14px;display:none}
 </style>
 </head>
 <body>
@@ -46,7 +61,14 @@
   <div class="btn" data-k="Escape" data-c="Escape">Back</div>
   <div class="btn" data-k="F7" data-c="F7">Quick save</div>
   <div class="btn" data-k="F8" data-c="F8">Quick load</div>
+  <div class="btn" data-k="F9" data-c="F9">Continue</div>
+  <div class="btn" id="bkBtn">Backup</div>
 </div>
+<div id="ynBox"><div class="btn" data-k="y" data-c="KeyY">Yes</div><div class="btn" data-k="n" data-c="KeyN">No</div></div>
+<div id="hint">Tap to continue</div>
+<div id="toast"></div>
+<div id="mapLayer"></div>
+<div class="btn" id="mapClose">Close</div>
 <div class="cluster" id="padBox">
   <div class="btn rep" data-k="q" data-c="KeyQ">&#8630;</div>
   <div class="btn rep" data-k="w" data-c="KeyW">&#9650;</div>
@@ -54,6 +76,11 @@
   <div class="btn rep" data-k="a" data-c="KeyA">&#9664;</div>
   <div class="btn rep" data-k="s" data-c="KeyS">&#9660;</div>
   <div class="btn rep" data-k="d" data-c="KeyD">&#9654;</div>
+</div>
+<div class="cluster fight" id="tgtBox" style="right:calc(8px + env(safe-area-inset-right));bottom:calc(132px + env(safe-area-inset-bottom));grid-template-columns:repeat(3,64px);grid-template-rows:44px">
+  <div class="btn" data-k="1" data-c="Digit1">Front</div>
+  <div class="btn" data-k="2" data-c="Digit2">2nd</div>
+  <div class="btn" data-k="3" data-c="Digit3">3rd</div>
 </div>
 <div class="cluster" id="actBox">
   <div class="btn explore" data-k="b" data-c="KeyB">Bash</div>
@@ -70,7 +97,7 @@
   <div class="btn fight" data-k="u" data-c="KeyU">Use</div>
 </div>
 <script>
-const KC={KeyA:65,KeyB:66,KeyC:67,KeyD:68,KeyE:69,KeyF:70,KeyH:72,KeyJ:74,KeyM:77,KeyP:80,KeyQ:81,KeyR:82,KeyS:83,KeyU:85,KeyW:87,Space:32,Escape:27,Enter:13,F7:118,F8:119};
+const KC={KeyA:65,KeyB:66,KeyC:67,KeyD:68,KeyE:69,KeyF:70,KeyH:72,KeyJ:74,KeyM:77,KeyP:80,KeyQ:81,KeyR:82,KeyS:83,KeyU:85,KeyW:87,Space:32,Escape:27,Enter:13,F7:118,F8:119,F9:120,KeyY:89,KeyN:78,Digit1:49,Digit2:50,Digit3:51};
 const frame=document.getElementById('game');
 function send(type,code,key){
   const w=frame.contentWindow; if(!w) return;
@@ -94,7 +121,105 @@ function tap(id,f){document.getElementById(id).addEventListener('pointerdown',e=
 tap('moreBtn',()=>document.getElementById('more').classList.toggle('open'));
 tap('swapBtn',()=>document.body.classList.toggle('swap'));
 tap('hideBtn',()=>document.body.classList.toggle('hide'));
-window.xeenMode=function(c){document.body.classList.toggle('fighting',!!c);};
+let curMode=0;
+window.xeenMode=function(m){
+  curMode=m;const c=document.body.classList;
+  c.toggle('fighting',m===1);c.toggle('map',m===2);c.toggle('yn',m===3);c.toggle('wait',m===4);
+  if(m===2) enterMap(); else leaveMap();
+};
+// Full-screen map: the game draws a 256x256 map at (204,12) of its 640x360 frame. Zoom the frame onto it
+const MAPR={x:194,y:2,w:276,h:276};
+let mz={s:1,x:0,y:0,base:1};
+function applyMap(){const b=document.getElementById('frameBox');b.style.transform=`translate(${mz.x-b.offsetLeft}px,${mz.y-b.offsetTop}px) scale(${mz.s})`;}
+function enterMap(){
+  const b=document.getElementById('frameBox');const k=b.offsetWidth/640;
+  const base=Math.min(innerWidth/(MAPR.w*k),innerHeight/(MAPR.h*k));
+  mz.s=base;mz.base=base;
+  mz.x=innerWidth/2-(MAPR.x+MAPR.w/2)*k*base;
+  mz.y=innerHeight/2-(MAPR.y+MAPR.h/2)*k*base;
+  applyMap();
+}
+function leaveMap(){const b=document.getElementById('frameBox');mz={s:1,x:b.offsetLeft,y:b.offsetTop};applyMap();}
+(function(){
+  const L=document.getElementById('mapLayer'),pts=new Map();let last=null,moved=0;
+  const dist=()=>{const a=[...pts.values()];return Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y);};
+  L.addEventListener('pointerdown',e=>{L.setPointerCapture(e.pointerId);pts.set(e.pointerId,{x:e.clientX,y:e.clientY});moved=0;last=pts.size===2?{d:dist()}:null;});
+  L.addEventListener('pointermove',e=>{
+    const p=pts.get(e.pointerId);if(!p)return;
+    const dx=e.clientX-p.x,dy=e.clientY-p.y;p.x=e.clientX;p.y=e.clientY;moved+=Math.abs(dx)+Math.abs(dy);
+    if(pts.size===2){
+      const d=dist();if(last&&last.d){const f=d/last.d,ns=Math.max(mz.base*.7,Math.min(mz.base*3,mz.s*f));
+        const a=[...pts.values()],cx=(a[0].x+a[1].x)/2,cy=(a[0].y+a[1].y)/2;
+        mz.x=cx-(cx-mz.x)*ns/mz.s;mz.y=cy-(cy-mz.y)*ns/mz.s;mz.s=ns;applyMap();}
+      last={d};
+    }else if(pts.size===1){mz.x+=dx;mz.y+=dy;applyMap();}
+  });
+  const up=e=>{
+    const was=pts.size;pts.delete(e.pointerId);
+    if(was===1&&moved<10){close();}
+  };
+  L.addEventListener('pointerup',up);L.addEventListener('pointercancel',e=>pts.delete(e.pointerId));
+  function close(){send('keydown','Escape','Escape');setTimeout(()=>send('keyup','Escape','Escape'),60);}
+  document.getElementById('mapClose').addEventListener('pointerdown',e=>{e.preventDefault();close();});
+})();
+// Swipes on the 3D view: left/right turn, up forward, down back. Taps still reach the game
+function hookSwipe(){
+  const w=frame.contentWindow;if(!w||!w.document||w.__sw)return;w.__sw=1;
+  let st=null;
+  w.document.addEventListener('touchstart',e=>{
+    if(curMode!==0&&curMode!==1)return;
+    const t=e.touches[0],r=frame.getBoundingClientRect(),k=640/r.width;
+    const x=(t.clientX)*k,y=(t.clientY)*k;
+    st=(e.touches.length===1&&x>112&&x<552&&y<280)?{x:t.clientX,y:t.clientY,t:Date.now()}:null;
+  },{capture:true,passive:true});
+  w.document.addEventListener('touchend',e=>{
+    if(!st||curMode!==0)return;const t=e.changedTouches[0],dx=t.clientX-st.x,dy=t.clientY-st.y;st=null;
+    const r=frame.getBoundingClientRect(),min=r.width*.07;
+    if(Math.max(Math.abs(dx),Math.abs(dy))<min)return;
+    let c,k;
+    if(Math.abs(dx)>Math.abs(dy)){c=dx<0?'KeyQ':'KeyE';k=dx<0?'q':'e';}else{c=dy<0?'KeyW':'KeyS';k=dy<0?'w':'s';}
+    send('keydown',c,k);setTimeout(()=>send('keyup',c,k),70);
+    if(navigator.vibrate)navigator.vibrate(6);
+  },{capture:true,passive:true});
+}
+frame.addEventListener('load',hookSwipe);setInterval(hookSwipe,1500);
+// Autosave when the page is hidden, and every minute while exploring
+function toast(t){const e=document.getElementById('toast');e.textContent=t;e.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.display='none',1800);}
+window.xeenSaved=()=>{try{localStorage.setItem('xeenAuto',String(Date.now()));}catch(e){}};
+function autosave(){window.xeenAutosave=1;}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)autosave();});
+addEventListener('pagehide',autosave);
+setInterval(()=>{if(curMode===0&&!document.hidden)autosave();},60000);
+// Save backup: zip every file under the engine's saves folder
+function crc32(b){let c,t=crc32.t||(crc32.t=[...Array(256)].map((_,n)=>{c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;return c>>>0;}));let r=-1;for(const x of b)r=t[(r^x)&255]^(r>>>8);return(r^-1)>>>0;}
+function zip(files){
+  const enc=new TextEncoder(),parts=[],cen=[];let off=0;
+  const u16=n=>[n&255,n>>8&255],u32=n=>[n&255,n>>8&255,n>>16&255,n>>>24&255];
+  for(const f of files){
+    const nm=enc.encode(f.name),crc=crc32(f.data),h=Uint8Array.from([0x50,0x4b,3,4,20,0,0,0,0,0,0,0,0,0,...u32(crc),...u32(f.data.length),...u32(f.data.length),...u16(nm.length),0,0]);
+    parts.push(h,nm,f.data);
+    cen.push(Uint8Array.from([0x50,0x4b,1,2,20,0,20,0,0,0,0,0,0,0,0,0,...u32(crc),...u32(f.data.length),...u32(f.data.length),...u16(nm.length),0,0,0,0,0,0,0,0,0,0,0,0,...u32(off)]),nm);
+    off+=h.length+nm.length+f.data.length;
+  }
+  let cl=0;cen.forEach(x=>cl+=x.length);
+  const end=Uint8Array.from([0x50,0x4b,5,6,0,0,0,0,...u16(files.length),...u16(files.length),...u32(cl),...u32(off),0,0]);
+  return new Blob([...parts,...cen,end],{type:'application/zip'});
+}
+function collectSaves(){
+  const FS=frame.contentWindow.FS,out=[];
+  (function walk(d){let l;try{l=FS.readdir(d);}catch(e){return;}
+    for(const n of l){if(n==='.'||n==='..')continue;const p=d+'/'+n;let st;try{st=FS.stat(p);}catch(e){continue;}
+      if(FS.isDir(st.mode)){if(!p.startsWith('/data'))walk(p);}
+      else if(/saves/.test(p)&&!/\.ini$/.test(p))out.push({name:p.replace(/^\//,''),data:FS.readFile(p)});}
+  })('/');
+  return out;
+}
+document.getElementById('bkBtn').addEventListener('pointerdown',e=>{
+  e.preventDefault();
+  try{const f=collectSaves();if(!f.length){toast('No saves yet');return;}
+    const a=document.createElement('a');a.href=URL.createObjectURL(zip(f));a.download='xeen-saves.zip';document.body.appendChild(a);a.click();a.remove();toast(f.length+' save files');
+  }catch(err){toast('Backup failed');}
+});
 function fit(){const b=document.getElementById('frameBox');let h=innerHeight,w=h*16/9;if(w>innerWidth){w=innerWidth;h=w*9/16;}b.style.width=w+'px';b.style.height=h+'px';}
 addEventListener('resize',fit);fit();
 document.addEventListener('contextmenu',e=>e.preventDefault());

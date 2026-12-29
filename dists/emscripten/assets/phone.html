@@ -4,78 +4,81 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
 <title>Xeen</title>
 <style>
   html,body{margin:0;height:100%;background:#000;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;font-family:system-ui,sans-serif}
-  #app{display:flex;flex-direction:column;height:100%;height:100dvh}
-  #screen{position:relative;width:100vw;height:56.25vw;overflow:hidden;background:#000;flex:none}
-  #zoomwrap{position:absolute;left:0;top:0;width:100%;height:100%;transform-origin:0 0}
+  #screen{position:fixed;inset:0;display:flex;justify-content:center;align-items:center;background:#000}
+  #frameBox{position:relative;overflow:hidden}
   iframe{border:0;width:100%;height:100%;display:block}
-  #deck{flex:1;display:flex;flex-direction:column;justify-content:flex-end;padding:8px 10px calc(10px + env(safe-area-inset-bottom));background:linear-gradient(#10131a,#1b1f2a);gap:10px}
-  .row{display:flex;gap:8px}
-  .btn{flex:1;min-height:56px;border-radius:12px;border:1px solid #6b5a2e;background:linear-gradient(#323a4d,#1d2331);color:#f0d98a;font-size:15px;font-weight:600;display:flex;align-items:center;justify-content:center;text-align:center;line-height:1.1;box-shadow:0 2px 0 #000}
-  .btn.on{background:linear-gradient(#7a6420,#4b3d10);color:#fff}
-  .btn:active,.btn.down{background:linear-gradient(#8a7430,#5b4d18);color:#fff;transform:translateY(1px)}
-  #pad{display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,76px);gap:8px;width:68%}
-  #pad .btn{font-size:26px;min-height:0}
-  #lower{display:flex;gap:10px;align-items:flex-end}
-  #lower.left{flex-direction:row-reverse}
-  #side{flex:1;display:flex;flex-direction:column;gap:8px}
-  #side .btn{min-height:76px}
-  #more{display:none}
-  #more.open{display:flex}
-  .small{font-size:13px;min-height:44px}
+  .btn{border-radius:14px;border:1px solid rgba(240,217,138,.55);background:rgba(20,24,36,.66);color:#f0d98a;font-size:14px;font-weight:700;display:flex;align-items:center;justify-content:center;text-align:center;line-height:1.05;box-shadow:0 2px 0 rgba(0,0,0,.6)}
+  .btn.down{background:rgba(138,116,48,.9);color:#fff}
+  .cluster{position:fixed;bottom:calc(8px + env(safe-area-inset-bottom));display:grid;gap:7px;z-index:5}
+  #padBox{left:calc(8px + env(safe-area-inset-left));grid-template-columns:repeat(3,56px);grid-template-rows:repeat(2,56px)}
+  #actBox{right:calc(8px + env(safe-area-inset-right));grid-template-columns:repeat(3,64px);grid-template-rows:repeat(2,56px)}
+  #padBox .btn{font-size:24px}
+  #actBox .btn{font-size:14px}
+  body.swap #padBox{left:auto;right:calc(8px + env(safe-area-inset-right))}
+  body.swap #actBox{right:auto;left:calc(8px + env(safe-area-inset-left))}
+  #top{position:fixed;top:calc(6px + env(safe-area-inset-top));right:calc(8px + env(safe-area-inset-right));display:flex;gap:6px;z-index:6}
+  #top .btn{width:40px;height:34px;font-size:16px;border-radius:10px}
+  #more{position:fixed;top:calc(46px + env(safe-area-inset-top));right:calc(8px + env(safe-area-inset-right));display:none;grid-template-columns:repeat(2,92px);gap:6px;z-index:6}
+  #more.open{display:grid}
+  #more .btn{height:38px;font-size:13px}
+  body.hide .cluster{display:none}
+  .explore{display:flex}.fight{display:none}
+  body.fighting .explore{display:none}body.fighting .fight{display:flex}
 </style>
 </head>
 <body>
-<div id="app">
-  <div id="screen"><div id="zoomwrap"><iframe id="game" src="scummvm.html#xeen" allow="autoplay"></iframe></div></div>
-  <div id="deck">
-    <div class="row" id="combat" style="display:none">
-      <div class="btn" data-k="a" data-c="KeyA">Attack</div>
-      <div class="btn" data-k="c" data-c="KeyC">Cast</div>
-      <div class="btn" data-k="f" data-c="KeyF">Shoot</div>
-      <div class="btn" data-k="b" data-c="KeyB">Block</div>
-    </div>
-    <div class="row" id="more">
-      <div class="btn small" data-k="u" data-c="KeyU">Use</div>
-      <div class="btn small" data-k="r" data-c="KeyR">Run</div>
-      <div class="btn small" data-k="h" data-c="KeyH">Quick ref</div>
-      <div class="btn small" data-k="m" data-c="KeyM">Map</div>
-      <div class="btn small" data-k="j" data-c="KeyJ">Journal</div>
-      <div class="btn small" data-k="F7" data-c="F7">Save</div>
-      <div class="btn small" data-k="F8" data-c="F8">Load</div>
-    </div>
-    <div id="lower">
-      <div id="pad">
-        <div class="btn rep" data-k="q" data-c="KeyQ">&#8630;</div>
-        <div class="btn rep" data-k="w" data-c="KeyW">&#9650;</div>
-        <div class="btn rep" data-k="e" data-c="KeyE">&#8631;</div>
-        <div class="btn rep" data-k="a" data-c="KeyA">&#9664;</div>
-        <div class="btn" data-k=" " data-c="Space">Act</div>
-        <div class="btn rep" data-k="d" data-c="KeyD">&#9654;</div>
-        <div class="btn small" id="zoom">Zoom</div>
-        <div class="btn rep" data-k="s" data-c="KeyS">&#9660;</div>
-        <div class="btn small" id="moreBtn">More</div>
-      </div>
-      <div id="side">
-        <div class="btn" data-k="Escape" data-c="Escape">Back</div>
-        <div class="btn" data-k="Enter" data-c="Enter">OK</div>
-        <div class="btn small" id="hand">Left hand</div>
-      </div>
-    </div>
-  </div>
+<div id="screen"><div id="frameBox"><iframe id="game" src="scummvm.html#xeen" allow="autoplay"></iframe></div></div>
+<div id="top">
+  <div class="btn" id="moreBtn">&#8943;</div>
+  <div class="btn" id="swapBtn">&#8644;</div>
+  <div class="btn" id="hideBtn">&#9632;</div>
+</div>
+<div id="more">
+  <div class="btn" data-k="u" data-c="KeyU">Use</div>
+  <div class="btn" data-k="h" data-c="KeyH">Quick ref</div>
+  <div class="btn" data-k="j" data-c="KeyJ">Journal</div>
+  <div class="btn" data-k="p" data-c="KeyP">Dismiss</div>
+  <div class="btn" data-k="Enter" data-c="Enter">OK</div>
+  <div class="btn" data-k="Escape" data-c="Escape">Back</div>
+  <div class="btn" data-k="F7" data-c="F7">Quick save</div>
+  <div class="btn" data-k="F8" data-c="F8">Quick load</div>
+</div>
+<div class="cluster" id="padBox">
+  <div class="btn rep" data-k="q" data-c="KeyQ">&#8630;</div>
+  <div class="btn rep" data-k="w" data-c="KeyW">&#9650;</div>
+  <div class="btn rep" data-k="e" data-c="KeyE">&#8631;</div>
+  <div class="btn rep" data-k="a" data-c="KeyA">&#9664;</div>
+  <div class="btn rep" data-k="s" data-c="KeyS">&#9660;</div>
+  <div class="btn rep" data-k="d" data-c="KeyD">&#9654;</div>
+</div>
+<div class="cluster" id="actBox">
+  <div class="btn explore" data-k="b" data-c="KeyB">Bash</div>
+  <div class="btn explore" data-k="f" data-c="KeyF">Shoot</div>
+  <div class="btn explore" data-k="c" data-c="KeyC">Cast</div>
+  <div class="btn explore" data-k="r" data-c="KeyR">Rest</div>
+  <div class="btn explore" data-k="m" data-c="KeyM">Map</div>
+  <div class="btn explore" data-k=" " data-c="Space">Act</div>
+  <div class="btn fight" data-k="a" data-c="KeyA">Attack</div>
+  <div class="btn fight" data-k="c" data-c="KeyC">Cast</div>
+  <div class="btn fight" data-k="b" data-c="KeyB">Block</div>
+  <div class="btn fight" data-k="f" data-c="KeyF">Shoot</div>
+  <div class="btn fight" data-k="r" data-c="KeyR">Run</div>
+  <div class="btn fight" data-k="u" data-c="KeyU">Use</div>
 </div>
 <script>
-const KC={KeyA:65,KeyB:66,KeyC:67,KeyD:68,KeyE:69,KeyF:70,KeyH:72,KeyJ:74,KeyM:77,KeyQ:81,KeyR:82,KeyS:83,KeyU:85,KeyW:87,Space:32,Escape:27,Enter:13,F7:118,F8:119};
+const KC={KeyA:65,KeyB:66,KeyC:67,KeyD:68,KeyE:69,KeyF:70,KeyH:72,KeyJ:74,KeyM:77,KeyP:80,KeyQ:81,KeyR:82,KeyS:83,KeyU:85,KeyW:87,Space:32,Escape:27,Enter:13,F7:118,F8:119};
 const frame=document.getElementById('game');
 function send(type,code,key){
   const w=frame.contentWindow; if(!w) return;
-  const ev=new w.KeyboardEvent(type,{key,code,keyCode:KC[code],which:KC[code],bubbles:true,cancelable:true});
-  w.dispatchEvent(ev); w.document.dispatchEvent && 0;
+  w.dispatchEvent(new w.KeyboardEvent(type,{key,code,keyCode:KC[code],which:KC[code],bubbles:true,cancelable:true}));
 }
 function press(el){
   const k=el.dataset.k,c=el.dataset.c; el.classList.add('down');
+  if(navigator.vibrate) navigator.vibrate(8);
   send('keydown',c,k);
   let t=null;
   if(el.classList.contains('rep')) t=setInterval(()=>{send('keyup',c,k);send('keydown',c,k)},260);
@@ -84,16 +87,16 @@ function press(el){
 document.querySelectorAll('[data-k]').forEach(el=>{
   let rel=null;
   el.addEventListener('pointerdown',e=>{e.preventDefault();el.setPointerCapture(e.pointerId);if(rel)rel();rel=press(el);});
-  const up=e=>{if(rel){rel();rel=null;}};
+  const up=()=>{if(rel){rel();rel=null;}};
   el.addEventListener('pointerup',up);el.addEventListener('pointercancel',up);
 });
-document.getElementById('moreBtn').addEventListener('pointerdown',e=>{e.preventDefault();document.getElementById('more').classList.toggle('open');});
-document.getElementById('hand').addEventListener('pointerdown',e=>{e.preventDefault();const l=document.getElementById('lower');l.classList.toggle('left');e.target.textContent=l.classList.contains('left')?'Right hand':'Left hand';});
-// zoom presets: whole screen, then the 3D view, then the party column
-const Z=[{s:1,x:0,y:0},{s:2.1,x:-.215,y:-.02},{s:2.1,x:0,y:-.02}];let zi=0;
-document.getElementById('zoom').addEventListener('pointerdown',e=>{e.preventDefault();zi=(zi+1)%Z.length;const z=Z[zi],w=document.getElementById('screen');
-  document.getElementById('zoomwrap').style.transform=`translate(${z.x*w.clientWidth*z.s}px,${z.y*w.clientHeight*z.s}px) scale(${z.s})`;});
-window.xeenMode=function(inCombat){document.getElementById('combat').style.display=inCombat?'flex':'none';};
+function tap(id,f){document.getElementById(id).addEventListener('pointerdown',e=>{e.preventDefault();f();});}
+tap('moreBtn',()=>document.getElementById('more').classList.toggle('open'));
+tap('swapBtn',()=>document.body.classList.toggle('swap'));
+tap('hideBtn',()=>document.body.classList.toggle('hide'));
+window.xeenMode=function(c){document.body.classList.toggle('fighting',!!c);};
+function fit(){const b=document.getElementById('frameBox');let h=innerHeight,w=h*16/9;if(w>innerWidth){w=innerWidth;h=w*9/16;}b.style.width=w+'px';b.style.height=h+'px';}
+addEventListener('resize',fit);fit();
 document.addEventListener('contextmenu',e=>e.preventDefault());
 document.addEventListener('touchmove',e=>e.preventDefault(),{passive:false});
 </script>

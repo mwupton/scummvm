@@ -19,6 +19,10 @@
  *
  */
 
+#ifdef EMSCRIPTEN
+#define FORBIDDEN_SYMBOL_ALLOW_ALL
+#endif
+
 #include "common/scummsys.h"
 #include "graphics/cursorman.h"
 #include "common/events.h"
@@ -28,6 +32,10 @@
 #include "mm/xeen/events.h"
 #include "mm/xeen/screen.h"
 #include "mm/xeen/hires.h"
+
+#ifdef EMSCRIPTEN
+#include <emscripten.h>
+#endif
 
 namespace MM {
 namespace Xeen {
@@ -98,6 +106,15 @@ bool EventsManager::isCursorVisible() {
 }
 
 void EventsManager::pollEvents() {
+#ifdef EMSCRIPTEN
+	// Tell the web page when a fight starts or ends so it can show the matching touch buttons
+	static int lastMode = -1;
+	int inCombat = (_vm->_mode == MODE_COMBAT) ? 1 : 0;
+	if (inCombat != lastMode) {
+		lastMode = inCombat;
+		EM_ASM({ if (window.parent && window.parent.xeenMode) window.parent.xeenMode($0); }, inCombat);
+	}
+#endif
 	uint32 timer = g_system->getMillis();
 
 	if (timer >= (_priorScreenRefreshTime + SCREEN_UPDATE_TIME)) {

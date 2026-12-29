@@ -32,6 +32,8 @@
 #include "common/debug.h"
 #include "common/formats/json.h"
 #include <emscripten.h>
+#include "common/array.h"
+#include "common/util.h"
 
 HTTPFilesystemNode::HTTPFilesystemNode(const Common::String &path, const Common::String &displayName, const Common::String &baseUrl, bool isValid, bool isDirectory, int size) : _path(path), _displayName(displayName), _url(baseUrl), _isValid(isValid), _isDirectory(isDirectory), _size(size) {
 	debug(5, "HTTPFilesystemNode::HTTPFilesystemNode(%s, %s)", path.c_str(), baseUrl.c_str());
@@ -212,6 +214,38 @@ AbstractFSNode *HTTPFilesystemNode::getParent() const {
 	return factory->makeFileNodePath(_parent_path);
 }
 
+// Everything downloaded is kept in the browser's memory file system, which is limited on phones.
+// Keep at most this much of the downloaded art and drop the least recently used files first.
+// Game archives and data files are never dropped.
+static const uint32 kCacheLimit = 96 * 1024 * 1024;
+static Common::Array<Common::Pair<Common::String, uint32> > g_cacheLru;
+
+static void touchCache(const Common::String &path, uint32 size) {
+	for (uint i = 0; i < g_cacheLru.size(); ++i) {
+		if (g_cacheLru[i].first == path) {
+			g_cacheLru.remove_at(i);
+			break;
+		}
+	}
+	g_cacheLru.push_back(Common::Pair<Common::String, uint32>(path, size));
+	uint32 total = 0;
+	for (uint i = 0; i < g_cacheLru.size(); ++i)
+		total += g_cacheLru[i].second;
+	// Unlinking a file that is still open is fine in the memory file system
+	while (total > kCacheLimit && g_cacheLru.size() > 1) {
+		Common::String old = g_cacheLru[0].first;
+		total -= g_cacheLru[0].second;
+		g_cacheLru.remove_at(0);
+		EM_ASM({ try { FS.unlink(UTF8ToString($0)); } catch (e) {} }, old.c_str());
+	}
+}
+
+static bool keepForever(const Common::String &path) {
+	Common::String p(path);
+	p.toLowercase();
+	return p.hasSuffix(".cc") || p.hasSuffix(".dat") || p.hasSuffix(".cur") || p.hasSuffix(".zip");
+}
+
 Common::SeekableReadStream *HTTPFilesystemNode::createReadStream() {
 	debug(5, "*HTTPFilesystemNode::createReadStream() %s (size %d) ", _path.c_str(), _size);
 	Common::String fsCachePath = Common::normalizePath("/.cache/" + _path, '/');
@@ -231,10 +265,10 @@ Common::SeekableReadStream *HTTPFilesystemNode::createReadStream() {
 			debug(5, "HTTPFilesystemNode::createReadStream() file downloaded %s", _path.c_str());
 			_localFile->write(buffer, _size);
 			_localFile->close();
-			free(buffer);
+			delete[] buffer;
 		} else {
 			warning("Storage: unable to download file %s", _url.c_str());
-			free(buffer);
+			delete[] buffer;
 			return 0;
 		}
 	} else if (_size == 0) {
@@ -247,6 +281,8 @@ Common::SeekableReadStream *HTTPFilesystemNode::createReadStream() {
 		_localFile->close();
 	}
 
+	if (!keepForever(fsCachePath))
+		touchCache(fsCachePath, _size);
 	return PosixIoStream::makeFromPath(fsCachePath, StdioStream::WriteMode_Read);
 }
 
